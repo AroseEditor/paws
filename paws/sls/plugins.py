@@ -308,15 +308,22 @@ def keys_read() -> frozenset[str]:
     return frozenset(out)
 
 
-def downloader() -> Path | None:
-    """the live plugin that does downloads, whatever it's called"""
+def downloader_files() -> list[Path]:
+    """every live plugin that does downloads. there should only ever be one: two hook the same functions twice"""
+    out = []
     for path in live_files():
         try:
             if _facts(path)[2]:
-                return path
+                out.append(path)
         except OSError:
             continue
-    return None
+    return out
+
+
+def downloader() -> Path | None:
+    """the live plugin that does downloads, whatever it's called"""
+    found = downloader_files()
+    return found[0] if found else None
 
 
 def download_ready() -> bool:
@@ -407,16 +414,25 @@ def fetch_download(entry: dict | None = None) -> bytes:
 
 
 def installed_matches(entry: dict) -> bool:
-    """whether the live downloader is the selected plugin"""
+    """whether the one live downloader is the selected plugin"""
     import hashlib
 
-    path = downloader()
-    if path is None:
+    found = downloader_files()
+    if len(found) != 1:
         return False
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest() == entry["sha256"]
+        return hashlib.sha256(found[0].read_bytes()).hexdigest() == entry["sha256"]
     except OSError:
         return False
+
+
+def _plugin_name(entry: dict | None) -> str:
+    """the file name the collection gives the downloader (owl.lua), so the folder matches the repo"""
+    name = str((entry or {}).get("file") or DOWNLOAD)
+    name = Path(name).name
+    if not name.lower().endswith(".lua") or name in (".", ".."):
+        return DOWNLOAD
+    return name
 
 
 def _steam_closed():
@@ -547,9 +563,6 @@ def install_download(data: bytes | None = None, entry: dict | None = None, dropp
     running = is_running()
     if running and master_on():
         _steam_closed()
-    other = downloader()
-    if other is not None and other.name != DOWNLOAD:
-        raise SlsError(f"{other.name} already does downloads: two of them would hook the same functions")
     if entry is None and data is None:
         # the manifest knows which plugin fits this steam build and SLS version. try it first: the bundled copy is
         # 32-bit only and would silently fail on the steamrt64 client. it's the offline fallback, not the default.
@@ -591,11 +604,23 @@ def install_download(data: bytes | None = None, entry: dict | None = None, dropp
     folder = plugins_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(folder, 0o700)  # SLSsteam won't load from a plugins folder others can write to
-    parked = disabled_dir() / DOWNLOAD
+    target_name = _plugin_name(entry)
+    parked = disabled_dir() / target_name
     if parked.is_file():
         parked.unlink()
-    target = folder / DOWNLOAD
-    part = folder / (DOWNLOAD + ".part")
+    # one downloader only. an old download.lua, or a hand-copied owl.lua, would hook the same functions a second
+    # time, so anything else that does downloads is set aside (never deleted: plugins-disabled keeps it)
+    duplicates = [p for p in downloader_files() if p.name != target_name]
+    set_aside = []
+    if duplicates:
+        disabled_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(disabled_dir(), 0o700)
+    for path in duplicates:
+        moved = disabled_dir() / path.name
+        path.replace(moved)
+        set_aside.append(str(moved))
+    target = folder / target_name
+    part = folder / (target_name + ".part")
     part.write_bytes(data)
     os.chmod(part, 0o600)
     part.replace(target)
@@ -614,6 +639,7 @@ def install_download(data: bytes | None = None, entry: dict | None = None, dropp
         "updates_turned_on": updates_were_off,
         "sections_added": added,
         "restart_steam": running,
+        "set_aside": set_aside,
     }
     if entry is not None:
         result.update(
@@ -632,9 +658,94 @@ def install_download(data: bytes | None = None, entry: dict | None = None, dropp
 
 
 def remove_download() -> dict:
-    """download.lua goes to plugins-disabled, the same as Enable/Disable does, so it can come back"""
+    """every live downloader (owl.lua, an old download.lua) goes to plugins-disabled, the same as Enable/Disable
+    does, so it can come back"""
     _steam_closed()
-    if not (plugins_dir() / DOWNLOAD).is_file():
+    found = downloader_files()
+    if not found:
         return {"ok": True, "removed": None}
-    parked = disable(DOWNLOAD[: -len(".lua")])
-    return {"ok": True, "removed": str(parked.path)}
+    disabled_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+    moved = []
+    for path in found:
+        target = disabled_dir() / path.name
+        path.replace(target)
+        moved.append(str(target))
+    return {"ok": True, "removed": moved[-1], "removed_all": moved}
+
+
+# ---- keeping it in step with the collection ---------------------------------------------------
+# the downloader lives in someone else's repo (paws-plugins) and gets new builds when steam updates. checking on
+# every start would hit the network for nothing most of the time, so the check is throttled by the same
+# update_interval_min the paws update uses. PAWS_NO_PLUGIN_SYNC turns it off.
+
+SYNC_STATE = default_config_dir() / "download-plugin-sync.json"
+SYNC_MIN_SECONDS = 60.0
+
+
+def _sync_due() -> bool:
+    import json
+    import time
+
+    from .. import settings
+
+    try:
+        minutes = float(settings.get_setting("update_interval_min") or 5)
+    except (TypeError, ValueError):
+        minutes = 5.0
+    every = max(SYNC_MIN_SECONDS, minutes * 60)
+    try:
+        checked = float(json.loads(SYNC_STATE.read_text()).get("checked", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+    return time.time() - checked >= every
+
+
+def _sync_done() -> None:
+    import json
+    import time
+
+    try:
+        SYNC_STATE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        SYNC_STATE.write_text(json.dumps({"checked": time.time()}))
+    except OSError:
+        pass
+
+
+def sync_download(refresh: bool = False) -> dict | None:
+    """keep exactly one downloader in SLSsteam's folder: the build the public collection picks for this client.
+    quiet on purpose: no SLSsteam, offline, steam running or an arch mismatch all just mean nothing changed"""
+    try:
+        from .find import find_sls
+
+        sls = find_sls()
+        if sls is None or sls.sls_so is None:
+            return None
+        selected = selected_download(refresh=refresh)
+        if selected is None:
+            return None
+        entry, how = selected
+        found = downloader_files()
+        if len(found) == 1 and found[0].name == _plugin_name(entry) and installed_matches(entry):
+            return {
+                "state": "current",
+                "path": str(found[0]),
+                "plugin_version": entry.get("version", ""),
+                "match": how,
+            }
+        result = install_download(entry=entry)
+        return {**result, "state": "installed", "match": how}
+    except (SlsError, OSError, ValueError, KeyError):
+        return None
+
+
+def maybe_sync_download(refresh: bool = False) -> dict | None:
+    """sync_download, at most once per update interval. PAWS_NO_PLUGIN_SYNC (or a non-tty) turns it off"""
+    import os
+
+    if os.environ.get("PAWS_NO_PLUGIN_SYNC"):
+        return None
+    if not _sync_due():
+        return None
+    result = sync_download(refresh=refresh)
+    _sync_done()
+    return result

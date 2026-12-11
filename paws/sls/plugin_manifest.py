@@ -222,6 +222,13 @@ def select(manifest: dict, key: dict) -> tuple[dict, str] | None:
             continue  # already handled by the exact pass
         return entry, "range"
 
+    # the SLS version isn't readable everywhere (a .7z install carries no tag). the plugin's byte patterns
+    # depend on the steam client, so an exact build match beats installing nothing at all.
+    if not sls:
+        for entry in entries:
+            if str(entry["steam_arch"]) == arch and entry["steam_build"] == build:
+                return entry, "build"
+
     for entry in entries:
         if entry.get("default") is True or (
             entry["steam_arch"] == "*" and entry["steam_build"] == "*" and entry["sls_version"] == "*"

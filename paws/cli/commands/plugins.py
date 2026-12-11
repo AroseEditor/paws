@@ -77,6 +77,8 @@ def _download(args) -> int:
             text += "\nDisableUpdates is off now: with it on, steam shows 0 B next to these games instead of their size"
         if result["sections_added"]:
             text += f"\nadded {', '.join(result['sections_added'])} to config.yaml"
+        if result.get("set_aside"):
+            text += f"\nset aside the other downloader: {', '.join(result['set_aside'])}"
         if result["restart_steam"]:
             text += "\nsteam is running: restart it (through paws or the SLSsteam launcher) to load the plugin"
         else:
