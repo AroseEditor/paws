@@ -24,8 +24,42 @@ PLUGIN=1
 TYPE="${PAWS_TYPE:-}"
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'paws installer: %s\n' "$*" >&2; exit 1; }
+die() { printf '\n  %sx%s paws installer: %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 run() { if [ "$DRY" = 1 ]; then say "  would run: $*"; else "$@"; fi; }
+
+# ---- how the installer looks ------------------------------------------------------------------
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    BOLD=$(printf '\033[1m')
+    DIM=$(printf '\033[2m')
+    CYAN=$(printf '\033[36m')
+    GREEN=$(printf '\033[32m')
+    RED=$(printf '\033[31m')
+    YELLOW=$(printf '\033[33m')
+    RESET=$(printf '\033[0m')
+else
+    BOLD=""; DIM=""; CYAN=""; GREEN=""; RED=""; YELLOW=""; RESET=""
+fi
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) OK="✓"; POINT="›"; BULLET="·"; RULE="─" ;;
+    *) OK="ok"; POINT=">"; BULLET="·"; RULE="-" ;;
+esac
+
+rule() {
+    n="${1:-50}"
+    out=""
+    while [ "$n" -gt 0 ]; do out="$out$RULE"; n=$((n - 1)); done
+    printf '  %s%s%s\n' "$DIM" "$out" "$RESET"
+}
+kv() { printf '  %s%-12s%s %s\n' "$DIM" "$1" "$RESET" "$2"; }
+step_begin() {
+    if [ "$DRY" = 1 ]; then
+        printf '  %s[%s/%s]%s %s\n' "$CYAN" "$1" "$2" "$RESET" "$3"
+    else
+        printf '  %s[%s/%s]%s %-14s ' "$CYAN" "$1" "$2" "$RESET" "$3"
+    fi
+}
+step_ok() { printf '%s%s%s%s\n' "$GREEN" "$OK" "$RESET" "${1:+ $1}"; }
+step_note() { printf '%s!%s %s\n' "$YELLOW" "$RESET" "$*"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -59,59 +93,90 @@ fi
 [ -n "$PYTHON" ] || die "need python 3.9 or newer. install one with your package manager (python3, or python3.11 on older distros)"
 py_ok "$PYTHON" || die "$PYTHON is older than 3.9"
 
-say "paws: installing from $SRC"
-say "  python   $PYTHON ($("$PYTHON" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])'))"
-say "  into     $PREFIX/venv"
-say "  command  $BIN/paws"
-
-command -v git >/dev/null 2>&1 || say "  note: git isn't installed, so \`paws update\` won't work until it is"
+# ---- header + what's about to happen ------------------------------------------------------------
+printf '\n  %s%spaws%s %s%s%s SLSsteam manager installer\n' "$BOLD" "$CYAN" "$RESET" "$DIM" "$BULLET" "$RESET"
+rule 50
+say "  no root needed $BULLET everything stays in your home"
 
 if [ -z "$TYPE" ] && [ "$DRY" = 0 ] && ( : </dev/tty ) 2>/dev/null; then
-    printf "  look: [r]iced (picture, banner, ascii art) or [m]inimal (plain text, in-app notifications only)? [r] " >/dev/tty
+    printf '\n  %sLook%s\n' "$BOLD" "$RESET"
+    say "    1  riced    pictures, banner, ascii art"
+    say "    2  minimal  plain text, your own colours"
+    printf '  pick [1]: '
     read -r answer </dev/tty || answer=""
-    case "$answer" in m* | M*) TYPE=minimal ;; esac
+    case "$answer" in 2* | m* | M*) TYPE=minimal ;; esac
 fi
 [ -n "$TYPE" ] || TYPE=riced
 
-# ---- the private environment ----------------------------------------------------------------------
+printf '\n'
+kv python "$PYTHON ($("$PYTHON" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])'))"
+kv source "$SRC"
+kv environment "$PREFIX/venv"
+kv command "$BIN/paws"
+kv look "$TYPE"
+command -v git >/dev/null 2>&1 || kv note "git isn't installed, \`paws update\` won't work until it is"
+
 VENV="$PREFIX/venv"
-run mkdir -p "$PREFIX" "$BIN"
-if [ "$DRY" = 0 ]; then
+printf '\n'
+
+# ---- 1. the private environment ------------------------------------------------------------------
+step_begin 1 5 environment
+if [ "$DRY" = 1 ]; then
+    run mkdir -p "$PREFIX" "$BIN"
+    run "$PYTHON" -m venv "$VENV"
+else
+    mkdir -p "$PREFIX" "$BIN"
     if ! "$PYTHON" -m venv "$VENV" >/dev/null 2>&1; then
         rm -rf "$VENV"
         hint="install the venv module for your python"
         if command -v apt >/dev/null 2>&1; then hint="sudo apt install python3-venv (debian, ubuntu, mint, pop, kali, parrot)"; fi
         die "couldn't create a python environment. $hint, then run this again"
     fi
-else
-    say "  would run: $PYTHON -m venv $VENV"
+    step_ok
 fi
 
+# ---- 2. paws itself ------------------------------------------------------------------------------
+step_begin 2 5 install
 if [ "$TYPE" = riced ]; then SPEC="$SRC[riced]"; else SPEC="$SRC"; fi
-run "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"
-if [ "$TYPE" = minimal ]; then (cd / && run "$VENV/bin/python" -m paws.riced prune); fi
+if [ "$DRY" = 1 ]; then
+    run "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"
+else
+    "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"
+    if [ "$TYPE" = minimal ]; then (cd / && "$VENV/bin/python" -m paws.riced prune >/dev/null 2>&1 || true); fi
+    step_ok
+fi
 
-run ln -sf "$VENV/bin/paws" "$BIN/paws"
-
-# ---- desktop bits (nothing here opens a window) ---------------------------------------------------
+# ---- 3. the command + the desktop bits -------------------------------------------------------------
+step_begin 3 5 command
+if [ "$DRY" = 1 ]; then
+    run ln -sf "$VENV/bin/paws" "$BIN/paws"
+else
+    ln -sf "$VENV/bin/paws" "$BIN/paws"
+    step_ok "$BIN/paws"
+fi
 if [ "$DESKTOP" = 1 ]; then run "$BIN/paws" desktop; fi
 if [ "$ALIAS" = 1 ]; then run "$BIN/paws" alias --install; fi
 
-# ---- the download plugin: paws fetches the build for this steam / SLSsteam version ----------------------------
+# ---- 4. the download plugin ---------------------------------------------------------------------
 # it runs inside steam, so it can't affect this session. if steam is up and Plugins is already on, or we're offline
 # on a 64-bit client, the command says why; the install still succeeds and `paws plugins download` retries later.
-if [ "$PLUGIN" = 1 ]; then
-    if [ "$DRY" = 1 ]; then
-        say "  would run: $BIN/paws plugins download"
-    elif "$BIN/paws" plugins download >/dev/null 2>&1; then
-        say "  plugin    download.lua added for this steam / SLSsteam build"
+step_begin 4 5 downloader
+if [ "$PLUGIN" = 0 ]; then
+    step_note "skipped (--no-download-plugin)"
+elif [ "$DRY" = 1 ]; then
+    run "$BIN/paws" plugins download
+else
+    if "$BIN/paws" plugins download >/dev/null 2>&1; then
+        step_ok "owl.lua"
     else
-        say "  note: download plugin not added now; run \`paws plugins download\` later (steam may need closing)"
+        step_note "not added now, run \`paws plugins download\` later (steam may need closing)"
     fi
 fi
 
+# ---- 5. the look --------------------------------------------------------------------------------
+step_begin 5 5 look
 if [ "$DRY" = 1 ]; then
-    say "  would set the look to $TYPE"
+    run "$BIN/paws" settings type "$TYPE"
 else
     CONFIG="${PAWS_CONFIG_DIR:-$HOME/.config/paws}"
     if [ ! -e "$CONFIG/settings.json" ]; then
@@ -120,16 +185,22 @@ else
     else
         "$BIN/paws" settings type "$TYPE" >/dev/null
     fi
-    say "  look     $TYPE (change it any time in Settings > Type)"
+    step_ok "$TYPE"
 fi
 
 if [ "$FONT" = 1 ]; then
     if [ "$DRY" = 1 ]; then sh "$SRC/scripts/install-font.sh" --dry-run; else sh "$SRC/scripts/install-font.sh" || true; fi
 fi
 
+# ---- done ----------------------------------------------------------------------------------------
+printf '\n'
+rule 50
+if [ "$DRY" = 1 ]; then
+    say "  dry run: nothing was changed"
+else
+    printf '  %sdone%s %s·%s run: %spaws%s\n' "$GREEN" "$RESET" "$DIM" "$RESET" "$BOLD" "$RESET"
+fi
 case ":$PATH:" in
     *":$BIN:"*) ;;
     *) say "  note: $BIN isn't on this shell's PATH yet. open a new terminal (or run: $BIN/paws alias --install)" ;;
 esac
-
-if [ "$DRY" = 1 ]; then say "dry run: nothing was changed"; else say "done. run: paws"; fi
