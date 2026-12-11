@@ -14,8 +14,8 @@
 # You can change it later in paws: Settings > Type.
 set -eu
 
-BASE_URL="${PAWS_URL:-https://github.com/one-eyed-queen/paws/releases/download/v1.0.127}"
-VER="1.0.127"
+REPO="${PAWS_REPO:-https://github.com/one-eyed-queen/paws.git}"
+ARCHIVE="${PAWS_URL:-https://github.com/one-eyed-queen/paws/archive/refs/heads/main.tar.gz}"
 
 if [ "$(id -u)" -eq 0 ]; then
     echo "paws-install: run as a normal user." >&2
@@ -43,16 +43,26 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+SRC=""
 fetch() {
-    echo "==> downloading paws $VER"
-    curl -fsSL "$BASE_URL/paws-$VER.tar.gz" -o "$TMP/paws-$VER.tar.gz"
-    tar -xzf "$TMP/paws-$VER.tar.gz" -C "$TMP"
+    # a git clone when git is there: `paws update` pulls from it later. otherwise the main branch tarball.
+    if command -v git >/dev/null 2>&1; then
+        echo "==> downloading paws (git)"
+        git clone --depth 1 "$REPO" "$TMP/paws"
+        SRC="$TMP/paws"
+    else
+        echo "==> downloading paws"
+        curl -fsSL "$ARCHIVE" -o "$TMP/paws.tar.gz"
+        tar -xzf "$TMP/paws.tar.gz" -C "$TMP"
+        SRC="$TMP/paws-main"
+    fi
 }
 
 install_pacman() {
     fetch
-    cd "$TMP/paws-$VER"
+    cd "$SRC"
     echo "==> building the pacman package"
+    cp packaging/PKGBUILD ./PKGBUILD
     makepkg --noconfirm
     echo "==> installing"
     sudo pacman -U --noconfirm ./*.pkg.tar.zst
@@ -62,9 +72,9 @@ install_universal() {
     fetch
     echo "==> installing (python + venv, no root)"
     if [ "$FONT" = 1 ]; then
-        sh "$TMP/paws-$VER/scripts/install.sh" "--$TYPE"
+        sh "$SRC/scripts/install.sh" "--$TYPE"
     else
-        sh "$TMP/paws-$VER/scripts/install.sh" "--$TYPE" --no-font
+        sh "$SRC/scripts/install.sh" "--$TYPE" --no-font
     fi
 }
 
@@ -74,8 +84,8 @@ else
     install_universal
 fi
 
-if [ "$FONT" = 1 ] && [ -f "$TMP/paws-$VER/scripts/install-font.sh" ]; then
-    sh "$TMP/paws-$VER/scripts/install-font.sh" || true
+if [ "$FONT" = 1 ] && [ -f "$SRC/scripts/install-font.sh" ]; then
+    sh "$SRC/scripts/install-font.sh" || true
 fi
 
 CONFIG="${PAWS_CONFIG_DIR:-$HOME/.config/paws}"

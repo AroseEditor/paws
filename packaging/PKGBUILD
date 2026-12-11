@@ -1,9 +1,9 @@
 # Maintainer: paws <paws@localhost>
-# Build from a released tarball. Single-command install:
-#   curl -fsSL https://raw.githubusercontent.com/one-eyed-queen/paws/main/scripts/paws-install.sh | bash
+# Builds the checkout this file sits in (the installer copies it to the repo root).
+# Single-command install: curl -fsSL https://raw.githubusercontent.com/one-eyed-queen/paws/main/scripts/paws-install.sh | bash
 
 pkgname=paws
-pkgver=1.0.127
+pkgver=$(head -n1 "${startdir}/version" 2>/dev/null || echo 0.0.0)
 pkgrel=1
 pkgdesc="Menu-driven SLSsteam manager for Linux (run paws in any terminal)"
 arch=('any')
@@ -11,11 +11,11 @@ url="https://github.com/one-eyed-queen/paws"
 license=('custom')
 depends=('python' 'python-textual' 'python-rich' 'python-yaml' 'python-py7zr' 'python-pillow')
 optdepends=('python-textual-image: sharp icon, banner and drop screen in kitty / sixel terminals')
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/one-eyed-queen/paws/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('SKIP')
+source=()
+sha256sums=()
 
 package() {
-    cd "${srcdir}/${pkgname}-${pkgver}"
+    cd "${startdir}"
     python -m pip install \
         --root="${pkgdir}" \
         --prefix=/usr \
