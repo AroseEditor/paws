@@ -99,6 +99,16 @@ FEATURES: tuple[Feature, ...] = (
         needs_steam=True,
     ),
     Feature(
+        "quick",
+        "Quick activation",
+        "One code in, one code out: receive or send tickets",
+        "activation",
+        "receive / send",
+        "screens.quick",
+        "QuickActivateScreen",
+        needs_sls=True,
+    ),
+    Feature(
         "art",
         "ASCII art / banner",
         "Pick the home banner from the gallery",

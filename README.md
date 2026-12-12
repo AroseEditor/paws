@@ -6,7 +6,7 @@
 <p align="center">
   <img src="assets/image.png" alt="paws app preview" width="800" align="middle">
 </p>
-<p align="center"><b>v5.9.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
+<p align="center"><b>v5.10.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
 
 
 
@@ -53,6 +53,7 @@ paws only edits the lines it needs to. ur comments, ur order and every value u d
 - **plugins / add-ons** — make, import, export and switch SLSsteam plugins on and off
 - **steam tinker** — the steam client itself: 32 or 64 bit, stable or beta, hold updates, roll back to an older release (`paws steam`)
 - **share tickets** — pack a game's tickets into one line of text and send it to someone (`paws tickets share` / `take`)
+- **quick activation** — one code in, one code out: receive a code (tickets go into SLSsteam's cache, the game into your config, with a copy of `configs.user.ini`) or send one from a game that's in both your account and your library. only owned games get an encrypted app ticket
 - **shell alias, ascii art gallery, colour blind modes and 4 mini games** (tetris, snake, brick breaker, 2048; riced only)
 - **tells u when things finish**
 - **updates itself** when u open it (git, fast-forward only, skips if ur offline)

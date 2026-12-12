@@ -35,7 +35,10 @@ HOW = (
     "[#9db0e0]both tickets[/] = the encrypted one and the normal ownership one. the encrypted one only shows up\n"
     "while the game is really running and asks for it, so if you only got the ownership one the game never got\n"
     "that far. run it once and the file appears. the Use tab lists them, copies them, and takes one back from a\n"
-    "paste or a ticket file dropped on the window"
+    "paste or a ticket file dropped on the window\n\n"
+    "[#9db0e0]only games you own[/] can get an encrypted app ticket: steam makes it for your account's own games.\n"
+    "an added (unowned) game can produce the ownership ticket, never the encrypted one - that's a steam rule,\n"
+    "not a paws one. Quick activation (menu) sends and receives both kinds in one code."
 )
 
 
