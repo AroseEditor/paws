@@ -184,3 +184,39 @@ def delete_ticket(t: Ticket) -> bool:
 
 def to_clipboard_text(t: Ticket) -> str:
     return t.to_yaml()
+
+
+def for_app(appid: str) -> list[Ticket]:
+    """this game's cached tickets, encrypted first"""
+    return sorted((t for t in list_tickets() if t.appid == str(appid)), key=lambda t: not t.encrypted)
+
+
+def user_ini_text(appid: str) -> str:
+    """configs.user.ini, the GBE / GSE way: steam id and the encrypted app ticket under `ticket`.
+
+    GBE and the windows ports have no field for the ownership ticket - the encrypted one is what
+    they read. the same text works on linux and windows: it's the same encrypted app ticket.
+    """
+    mine = for_app(appid)
+    enc = next((t for t in mine if t.encrypted), None)
+    if enc is None:
+        raise ValueError(
+            f"no encrypted app ticket cached for {appid} - GBE reads that one, make it first (activation)"
+        )
+    return f"[user::general]\naccount_steamid={enc.steam_id}\nticket={enc.payload}\n"
+
+
+def export_zip(appid: str, dest_dir: Path) -> Path:
+    """both cache files in one zip, SLS style: drop it back on paws and they go into the cache again"""
+    import zipfile
+
+    mine = for_app(appid)
+    if not mine:
+        raise ValueError(f"no cached tickets for appid {appid}")
+    dest_dir = Path(dest_dir).expanduser()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / f"SLS-tickets-{appid}.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for t in mine:
+            archive.writestr(t.filename, t.to_yaml())
+    return target

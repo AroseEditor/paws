@@ -46,6 +46,16 @@ def add_parser(subparsers, common):
     )
     imp.add_argument("file", help="file to read, or - for stdin")
     imp.add_argument("--appid", help="the game it's for (or read it from a name like encryptedTicket_480.yaml)")
+
+    ini = sp.add_parser(
+        "ini",
+        parents=[common],
+        help="print / copy a game's tickets as configs.user.ini (GBE), or as an SLS-style zip",
+    )
+    ini.add_argument("appid")
+    ini.add_argument("--zip", action="store_true", help="write a zip with the cache files instead (drop it back to restore)")
+    ini.add_argument("--to", default=".", help="folder for --zip (default: here)")
+    ini.add_argument("--no-copy", action="store_true", help="don't put configs.user.ini on the clipboard")
     return p
 
 
@@ -127,6 +137,29 @@ def run(args) -> int:
             print(json.dumps({"filename": t.filename, "appid": t.appid, "encrypted": t.encrypted, "steamId": t.steam_id}))
         else:
             print(f"saved {t.filename} (steamId {t.steam_id}, {'encrypted' if t.encrypted else 'normal'} ticket)")
+        return 0
+
+    if subparsers == "ini":
+        from pathlib import Path
+
+        try:
+            if args.zip:
+                path = tickets.export_zip(args.appid, Path(args.to))
+            else:
+                text = tickets.user_ini_text(args.appid)
+        except (ValueError, OSError) as e:
+            print(f"paws: {e}", file=sys.stderr)
+            return 1
+        if args.zip:
+            print(f"wrote {path} - drop it on paws (or into the cache) to put both tickets back")
+            return 0
+        copied = False if args.no_copy else clipboard.copy(text)
+        if args.json:
+            print(json.dumps({"appid": args.appid, "configs.user.ini": text, "copied": copied}))
+        elif copied:
+            print(f"configs.user.ini for {args.appid} is on the clipboard ({len(text)} chars)")
+        else:
+            print(text, end="")
         return 0
 
     if subparsers == "share":

@@ -97,6 +97,40 @@ def is_ticket_file(p: Path) -> bool:
     return bool(TICKET_NAME.match(p.name))
 
 
+def _ticket_zip(p: Path) -> dict | None:
+    """a zip of ticket data: configs.user.ini (GSE / GBE, optionally under steam_settings) and/or
+    SLSsteam's cache yamls. -> {"appid": str|None, "ini": str|None, "yaml": [(name, text)]} or None"""
+    if p.suffix.lower() != ".zip":
+        return None
+    try:
+        with zipfile.ZipFile(p) as archive:
+            names = [n for n in archive.namelist() if not n.endswith("/")]
+            ini = next((n for n in names if Path(n).name.lower() == "configs.user.ini"), None)
+            yamls = [n for n in names if TICKET_NAME.match(Path(n).name)]
+            if ini is None and not yamls:
+                return None
+            appid = None
+            appid_txt = next((n for n in names if Path(n).name.lower() == "steam_appid.txt"), None)
+            if appid_txt is not None:
+                appid = archive.read(appid_txt).decode(errors="replace").strip() or None
+            if not appid and p.stem.isdigit():
+                appid = p.stem
+            rows = [(Path(n).name, archive.read(n).decode(errors="replace")) for n in yamls]
+            if not appid:
+                for name, _text in rows:
+                    found = TICKET_NAME.match(name)
+                    if found:
+                        appid = found.group(1)
+                        break
+            return {
+                "appid": appid,
+                "ini": archive.read(ini).decode(errors="replace") if ini else None,
+                "yaml": rows,
+            }
+    except (OSError, zipfile.BadZipFile):
+        return None
+
+
 def _plugin_zip_lua(p: Path) -> bytes | None:
     """the single .lua in a shared plugin export, or None when this isn't one"""
     try:
@@ -242,7 +276,7 @@ def dropped_files(text: str) -> list[Path] | None:
             # .zip/.7z/.tar.* all carry bundles in the wild - read the contents rather than
             # trusting the extension, or a .pkg.tar.zst would look like an accepted drop and
             # then quietly do nothing
-            if is_archive(p) and (_is_game_bundle(p) or is_plugin_file(p)):
+            if is_archive(p) and (_is_game_bundle(p) or is_plugin_file(p) or _ticket_zip(p) is not None):
                 continue
             return None
         except OSError:
@@ -266,6 +300,8 @@ class DropResult:
 def import_any(paths: list[Path]) -> DropResult:
     if paths and all(is_ticket_file(p) for p in paths):
         return import_tickets(paths)
+    if paths and all(_ticket_zip(p) is not None for p in paths):
+        return import_ticket_zips(paths)
     if paths:
         looks_like_plugin = [is_plugin_file(p) for p in paths]
         if all(looks_like_plugin):
@@ -310,6 +346,45 @@ def import_tickets(paths: list[Path]) -> DropResult:
             problems.append(f"{p.name}: {error}")
     if not saved:
         return DropResult(False, "no tickets added", problems or ["nothing there looked like a ticket"])
+    title = f"added {len(saved)} ticket{'s' if len(saved) != 1 else ''}"
+    return DropResult(not problems, title, [", ".join(saved), *problems])
+
+
+def import_ticket_zips(paths: list[Path]) -> DropResult:
+    """a zip with configs.user.ini and/or cache yamls goes straight into the ticket cache, overwriting
+    what's there (the old copy is backed up first)"""
+    from .sls import tickets
+
+    saved, problems = [], []
+    for p in paths:
+        got = _ticket_zip(p)
+        if got is None:
+            problems.append(f"{p.name}: not a ticket zip")
+            continue
+        if got["ini"]:
+            parsed = tickets.parse_ticket_text(got["ini"])
+            if parsed is None:
+                problems.append(f"{p.name}: configs.user.ini has no steam id and ticket in it")
+            elif not got["appid"]:
+                problems.append(
+                    f"{p.name}: read configs.user.ini, but which game? add steam_appid.txt to the zip or name it <appid>.zip"
+                )
+            else:
+                steam_id, payload, encrypted = parsed
+                try:
+                    saved.append(tickets.make_ticket_file(got["appid"], steam_id, payload, encrypted).filename)
+                except ValueError as error:
+                    problems.append(f"{p.name}: {error}")
+        for name, text in got["yaml"]:
+            found = TICKET_NAME.match(name)
+            if not found:
+                continue
+            try:
+                saved.append(tickets.save_ticket(found.group(1), text).filename)
+            except ValueError as error:
+                problems.append(f"{name}: {error}")
+    if not saved:
+        return DropResult(False, "no tickets added", problems or ["nothing there looked like ticket data"])
     title = f"added {len(saved)} ticket{'s' if len(saved) != 1 else ''}"
     return DropResult(not problems, title, [", ".join(saved), *problems])
 

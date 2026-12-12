@@ -42,7 +42,7 @@ paws only edits the lines it needs to. ur comments, ur order and every value u d
 
 - **installs, updates and removes SLSsteam** (and HeadCrab on linux, HubCapTools on windows)
 - **adds and removes games**
-- **takes dropped files** (.lua, .key, .manifest, a whole folder of them, or a .zip/.rar/.7z/.tar.gz/.pkg.tar.zst holding them — it reads inside and works out what's there)
+- **takes dropped files** (.lua, .key, .manifest, a whole folder of them, or a .zip/.rar/.7z/.tar.gz/.pkg.tar.zst holding them — it reads inside and works out what's there). a zip carrying `configs.user.ini` (GSE/GBE) or SLSsteam's cache yamls goes into the ticket cache instead, overwriting what's there (old copy backed up)
 - **fills the config in for you** — drop a game's files and the appid, package, keys, manifests and dlc names land in the right sections, without touching the add-game screen
 - **makes tickets** (type 2, straight from the steam that's already running — no restart, experimental)
 - **two looks:** riced (background picture, banner, ascii art, mini games) or minimal (plain terminal ui in ur own colours). see the [showcase](#showcase)
@@ -381,6 +381,7 @@ all of those take `--dry-run` to show what would change without changing it.
     paws tickets take CODE  save the tickets from a code someone sent you (--no-add to skip adding the game)
     paws tickets pack 480   pack both tickets into one paws1e string (unpack puts it back)
     paws tickets import FILE --appid 480   save a ticket from steam-ticket-generator / configs.user.ini / SLS yaml
+    paws tickets ini 480    configs.user.ini (GBE style) on the clipboard; --zip writes a cache zip instead
 
 **SLSsteam, plugins, paws itself**
 

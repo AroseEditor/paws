@@ -83,6 +83,11 @@ class ActivationScreen(Screen):
                         yield Button("Backup", id="b-pack")
                         yield Button("Restore", id="b-unpack")
                         yield Button("Details", id="b-detail")
+                        yield Button("Copy ID", id="b-cid")
+                        yield Button("Copy enc", id="b-cenc")
+                        yield Button("Copy own", id="b-cown")
+                        yield Button("user.ini", id="b-ini")
+                        yield Button("SLS zip", id="b-slszip")
         yield Static("", id="act-out", classes="panel")
         yield FooterHelp("alt+1 make · alt+2 use · paste or drop a ticket file to import it · esc back")
 
@@ -222,6 +227,16 @@ class ActivationScreen(Screen):
             )
         elif sid == "b-detail":
             self._detail_selected()
+        elif sid == "b-cid":
+            self._copy_field("steamid")
+        elif sid == "b-cenc":
+            self._copy_field("encrypted")
+        elif sid == "b-cown":
+            self._copy_field("ownership")
+        elif sid == "b-ini":
+            self._copy_ini()
+        elif sid == "b-slszip":
+            self._export_zip()
         elif sid == "b-use":
             self._use_selected()
         elif sid == "b-del":
@@ -407,6 +422,55 @@ class ActivationScreen(Screen):
         if tk is not None:
             ok = clipboard.copy(tickets.to_clipboard_text(tk))
             self.set_out(f"{'copied' if ok else 'copy failed'}: {tk.filename}")
+
+    def _copy_field(self, what: str):
+        """one value at a time: steam id, encrypted app ticket, ownership ticket"""
+        tk = self._selected()
+        if tk is None:
+            return
+        if what == "steamid":
+            value, label = tk.steam_id, "steam id"
+        else:
+            want_encrypted = what == "encrypted"
+            found = next((t for t in tickets.for_app(tk.appid) if t.encrypted == want_encrypted), None)
+            if found is None:
+                kind = "encrypted app ticket" if want_encrypted else "ownership ticket"
+                self.set_out(f"[#ffd75f]no {kind} cached for {tk.appid}[/]")
+                return
+            value, label = found.payload, ("encrypted app ticket" if want_encrypted else "ownership ticket")
+        ok = clipboard.copy(value)
+        self.set_out(f"{'copied' if ok else 'copy failed'}: {tk.appid} {label} ({len(value)} chars)")
+
+    def _copy_ini(self):
+        tk = self._selected()
+        if tk is None:
+            return
+        try:
+            text = tickets.user_ini_text(tk.appid)
+        except ValueError as error:
+            self.set_out(f"[#ff7a8a]{error}[/]")
+            return
+        ok = clipboard.copy(text)
+        self.set_out(
+            f"{'copied' if ok else 'copy failed'}: configs.user.ini for {tk.appid} "
+            f"(GBE / GSE style, the encrypted ticket)"
+        )
+
+    def _export_zip(self):
+        from pathlib import Path
+
+        tk = self._selected()
+        if tk is None:
+            return
+        dest = Path.home() / "Downloads"
+        if not dest.is_dir():
+            dest = Path.home()
+        try:
+            path = tickets.export_zip(tk.appid, dest)
+        except (ValueError, OSError) as error:
+            self.set_out(f"[#ff7a8a]{error}[/]")
+            return
+        self.set_out(f"wrote {path}: drop it back on paws to put both tickets in the cache")
 
     def _pack_selected(self):
         tk = self._selected()
