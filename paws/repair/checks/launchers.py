@@ -108,6 +108,39 @@ def check_launchers(apps: Path | None = None) -> list[Problem]:
     return out
 
 
+def check_launcher_injection() -> list[Problem]:
+    """SLSsteam is installed but no .desktop injects it: steam starts plain, unowned games ask to be bought,
+    sit at 0 B, and steam uninstalls them at its next start"""
+    from ...sls.find import find_sls
+
+    try:
+        sls = find_sls()
+    except (ImportError, OSError):
+        return []
+    if sls is None or sls.kind == "windows" or sls.desktop_used or sls.lib_dir is None:
+        return []
+
+    def fix() -> str:
+        from ...sls.desktop import write_launcher
+
+        wired = write_launcher(sls.lib_dir)
+        if not wired:
+            return "no usable SLSsteam library to point at, nothing changed"
+        return f"wired {', '.join(Path(p).name for p in wired)} into the steam launcher(s). start steam again"
+
+    return [
+        Problem(
+            "launcher.not-injected",
+            "SLSsteam is installed but the steam launcher doesn't inject it",
+            "LD_AUDIT is missing from the .desktop, so steam starts without SLSsteam: games you don't own ask "
+            "to be bought and steam deletes their files at the next start",
+            "point the steam launcher(s) at this SLSsteam",
+            fix,
+            "error",
+        )
+    ]
+
+
 _AUDIT_FAIL = re.compile(r"ld\.so: object '([^']*)' cannot be loaded as audit interface: ([^;\n]*)")
 
 

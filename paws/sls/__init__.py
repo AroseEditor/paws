@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import family, headcrab, plugins
+from . import build, family, headcrab, plugins
 from .activation import DEFAULT_TIMEOUT, activate, ensure_subscribed
 from .api import API_PATH, write_api_command
 from .archive import extract_archive

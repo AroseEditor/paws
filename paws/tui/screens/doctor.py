@@ -83,6 +83,13 @@ class DoctorScreen(Screen):
 
     _drawn = -1
 
+    _SEV = {
+        "error": ("FAIL", "#ff7a8a"),
+        "warn": ("WARN", "#ffd75f"),
+        "ok": ("OK", "#5ff0a0"),
+        "info": ("··", "#7f8db5"),
+    }
+
     def _draw(self):
         """shows whatever the app already knows, so opening this page does no checking of its own"""
         report = self.app.doctor_report
@@ -91,17 +98,37 @@ class DoctorScreen(Screen):
         if (count, busy) == self._drawn:
             return
         self._drawn = (count, busy)
-        lines = [self._row(check) for check in report.checks] if report else []
+        lines = []
+        if report and report.checks:
+            groups: dict[str, list] = {}
+            for check in report.checks:
+                groups.setdefault(check.severity if check.severity in self._SEV else "info", []).append(check)
+            bits = []
+            for sev, word in (("error", "problem(s)"), ("warn", "warning(s)"), ("ok", "ok")):
+                if groups.get(sev):
+                    bits.append(f"[b {self._SEV[sev][1]}]{len(groups[sev])} {word}[/]")
+            if bits:
+                lines += [" · ".join(bits), ""]
+            for sev in ("error", "warn", "ok", "info"):
+                rows = groups.get(sev, [])
+                if not rows:
+                    continue
+                lines += [self._row(check) for check in rows]
+                lines.append("")
         if busy:
             lines.append("[#d5deff]checking...[/]")
         elif self.app.doctor_at:
-            lines.append(f"[#9aa5c4]checked {time.strftime('%H:%M:%S', time.localtime(self.app.doctor_at))}, Re-run checks again[/]")
-        self.query_one("#doctor-body", Static).update("\n".join(lines))
+            lines.append(
+                f"[#7f8db5]checked {time.strftime('%H:%M:%S', time.localtime(self.app.doctor_at))} · Re-run checks again[/]"
+            )
+        self.query_one("#doctor-body", Static).update("\n".join(lines).rstrip())
 
-    @staticmethod
-    def _row(check):
-        sym = {"ok": "[b #5ff0a0]OK[/]", "warn": "[b #ffd75f]WARN[/]", "error": "[b #ff7a8a]FAIL[/]"}.get(check.severity, " ")
-        return f"{sym} [b]{escape(check.label)}[/b]: [#d5deff]{escape(check.detail)}[/]"
+    @classmethod
+    def _row(cls, check):
+        mark, colour = cls._SEV.get(check.severity, cls._SEV["info"])
+        detail = escape(check.detail)
+        detail = f"[#9aa5c4]{detail}[/]" if check.severity in ("ok", "info") else f"[#e6ecff]{detail}[/]"
+        return f"[b {colour}]{mark:<4}[/] [b]{escape(check.label)}[/b]  {detail}"
 
     def action_pop(self):
         self.app.pop_screen()

@@ -314,18 +314,26 @@ class HomeScreen(Screen):
     def _schema_hint(sls):
         try:
             from ...config import upstream
+            from ...sls import build
 
             github_keys = upstream.fetch_github_keys()
-            added, _removed = upstream.diff(github_keys) if github_keys is not None else ([], [])
-            if not added:
+            added, removed = upstream.diff(github_keys) if github_keys is not None else ([], [])
+            if not added and not removed:
                 installed_keys = upstream.installed_template_keys(sls.lib_dir if sls else None)
                 if installed_keys is not None:
-                    added, _removed = upstream.diff(installed_keys)
+                    added, removed = upstream.diff(installed_keys)
         except Exception:
             return []
-        if not added:
+        hints = []
+        if added:
+            hints.append("SLSsteam's config keys moved")
+        # a modified or older build may still read a key upstream dropped: only warn when this one doesn't
+        dropped = [k for k in removed if build.reads(k, sls) is False]
+        if dropped:
+            hints.append(f"SLSsteam dropped {', '.join(dropped[:3])}")
+        if not hints:
             return []
-        return ["[#ffd75f]SLSsteam's config keys moved: Status / Doctor for details[/]"]
+        return [f"[#ffd75f]{' / '.join(hints)}: Status / Doctor > Repair[/]"]
 
     def _announce_update(self, latest):
         app = self.app

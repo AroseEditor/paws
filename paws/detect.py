@@ -149,6 +149,15 @@ class Snapshot:
             lines.append(f"updates    {self.backend.update_why}")
         if self.backend.note:
             lines.append(f"note       {self.backend.note}")
+        # the rest of the family around the core .so: decky front-ends, TOST, slsconfigurator...
+        try:
+            from .sls import family
+
+            extras = [n for n in family.decky_tools() + family.companion_tools() if n not in (self.backend.version or "")]
+        except Exception:
+            extras = []
+        if extras:
+            lines.append(f"also       {', '.join(extras)}")
         return "\n".join(lines)
 
 

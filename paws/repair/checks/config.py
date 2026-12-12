@@ -164,6 +164,43 @@ def check_config_values(config_path: Path, online: bool = False) -> list[Problem
     return out
 
 
+def check_config_obsolete(config_path: Path) -> list[Problem]:
+    """keys SLSsteam dropped: still in paws' schema and your config, but this build's .so never reads them"""
+    from ...config import upstream
+
+    if not heal.yaml_ok(safe_read(config_path) or ""):
+        return []
+    try:
+        gone = upstream.obsolete_keys()
+    except Exception:
+        return []
+    if not gone:
+        return []
+    from ...config import parsed
+
+    try:
+        present = [k for k in gone if k in (parsed(config_path) or {})]
+    except Exception:
+        return []
+    if not present:
+        return []
+
+    def fix() -> str:
+        removed = upstream.prune_obsolete(config_path)
+        return f"removed {', '.join(removed)}" if removed else "nothing removed (their sections still have entries)"
+
+    return [
+        Problem(
+            "config.obsolete-keys",
+            f"{len(present)} config key(s) this SLSsteam doesn't read",
+            f"{', '.join(present)}: upstream dropped them and this build has no mention of them in its .so",
+            "take them out of config.yaml (a backup is kept; a section with entries stays)",
+            fix,
+            "warn",
+        )
+    ]
+
+
 def check_config_keys(config_path: Path) -> list[Problem]:
     if not heal.yaml_ok(safe_read(config_path) or ""):
         return []

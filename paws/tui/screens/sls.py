@@ -426,11 +426,33 @@ class SlsScreen(Screen):
 
     @work(thread=True, exclusive=True, group="sls-status")
     def _load_status(self):
+        from ...sls import build
+
         sls, st = find_sls(), find_steam()
         version = sls_module.installed_version(sls) if sls else None
         latest = sls_module.fetch_latest_github_tag() or "?"
-        text = f"steam={st.client_version if st else '?'}  sls={version or 'none'}  latest={latest}"
-        self.app.call_from_thread(self.query_one("#sls-status", Static).update, text)
+        rows = [f"[b]Steam[/b]      {f'v{st.client_version} · {st.kind}' if st else 'not found'}"]
+        if sls:
+            rows.append(f"[b]SLSsteam[/b]   {version or 'version unknown'} · {build.identity(sls)}")
+            state = sls_module.update_state(sls, latest)
+            if state == sls_module.YES:
+                rows.append(f"[b]Latest[/b]     {latest} · [#ffd75f]update available[/]")
+                if sls.managed_by:
+                    from ...util import pkgmgr
+
+                    hint = pkgmgr.update_hint("slssteam", sls.managed_by)
+                    if hint:
+                        rows.append(f"[#9db0e0]           update it with: {hint}[/]")
+            elif state == sls_module.NO:
+                rows.append(f"[b]Latest[/b]     {latest} · [#5ff0a0]up to date[/]")
+            elif latest != "?":
+                rows.append(f"[b]Latest[/b]     {latest} · [#9db0e0]can't compare (private build or unknown version)[/]")
+            family = build.family_names(sls)
+            if len(family) > 1:
+                rows.append(f"[b]Also[/b]       {', '.join(family[1:])}")
+        else:
+            rows.append("[b]SLSsteam[/b]   not installed")
+        self.app.call_from_thread(self.query_one("#sls-status", Static).update, "\n".join(rows))
 
     def on_mount(self):
         self.on_status()

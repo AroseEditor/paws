@@ -16,6 +16,7 @@ from .apps import (
 )
 from .config import (
     check_config_broken,
+    check_config_obsolete,
     check_config_dupes,
     check_config_encoding,
     check_config_keys,
@@ -29,6 +30,7 @@ from .launchers import (
     STEAM_LAUNCHERS,
     USER_APPS,
     audit_paths,
+    check_launcher_injection,
     check_launcher_quoting,
     check_launchers,
     check_steam_without_sls,
@@ -43,6 +45,7 @@ __all__ = [
     "check_config_missing",
     "check_config_broken",
     "check_config_keys",
+    "check_config_obsolete",
     "check_config_dupes",
     "check_config_encoding",
     "check_config_permissions",
@@ -59,6 +62,7 @@ __all__ = [
     "audit_paths",
     "strip_ld_audit",
     "check_launchers",
+    "check_launcher_injection",
     "check_launcher_quoting",
     "check_steam_without_sls",
     "check_download_plugin",
@@ -95,6 +99,7 @@ def scan(online: bool = False) -> list[Problem]:
         structural, values = config_errors(config_path, online)
         out += structural + values
         out += check_config_keys(config_path)
+        out += check_config_obsolete(config_path)
         out += check_config_permissions(config_path)
         out += check_additional_apps(config_path)
         out += check_downloads_blocked(config_path)
@@ -108,6 +113,7 @@ def scan(online: bool = False) -> list[Problem]:
             backup.snapshot_good(config_path)
     out += check_api_pipe()
     out += check_launchers()
+    out += check_launcher_injection()
     out += check_launcher_quoting()
     out += check_steam_without_sls()
     out += check_download_plugin()

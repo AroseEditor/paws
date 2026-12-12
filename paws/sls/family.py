@@ -15,6 +15,8 @@ from ..paths import HOME
 KNOWN: dict[str, str] = {
     "SLSsteam": "the engine paws installs and injects (the .so)",
     "HeadCrab": "an SLSsteam build that ships its own installer and in-client downloads",
+    "OpenValve": "a Steam client mod that reads the same SLSsteam config (windows)",
+    "HubCapTools": "a steam dll proxy that carries SLSsteam-style config on windows",
     "Hollow": "an SLSsteam build (HollowSteam) with auto ticket/key fetching",
     "hollow-decky": "Steam Deck / Game Mode front-end for HollowSteam",
     "SLSConfig-Decky": "Steam Deck / Game Mode editor for the SLSsteam config",
