@@ -44,6 +44,12 @@ def run(args) -> int:
         for f in files:
             tag = "  <- known-good" if f.name.endswith(".known-good") else ""
             print(f"{f.name:44} {f.stat().st_size:>8} B  {backup.age(f)}{tag}")
+        legacy = backup.legacy_snapshots()
+        if legacy:
+            print(
+                f"\n{len(legacy)} legacy snapshot(s) in {backup.LEGACY_ROOT} "
+                "(lines taken out of a config, kept past the rolling window - restore by hand)"
+            )
         return 0
     target = find_config() or default_config_dir() / "config.yaml"
     if args.restore == "latest":

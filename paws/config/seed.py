@@ -39,7 +39,15 @@ def missing_keys(path: Path | None = None) -> list[str]:
     present = {m.group(1) for l in lines if (m := re.match(r"^([A-Za-z]\w*):", l))}
     from ..games.download import build_reads
 
-    return [k for k in ordered_keys() if k not in present and build_reads(k)]
+    # a key upstream dropped and this build never reads isn't "missing": asking for it back while the
+    # other check asks for it to be removed is how the repair screen ended up contradicting itself
+    try:
+        from . import upstream
+
+        obsolete = set(upstream.obsolete_keys())
+    except Exception:
+        obsolete = set()
+    return [k for k in ordered_keys() if k not in present and k not in obsolete and build_reads(k)]
 
 
 def fill_missing(path: Path | None = None, only=None) -> list[str]:

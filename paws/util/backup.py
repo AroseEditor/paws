@@ -71,7 +71,36 @@ def _prune(name):
 def list_backups() -> list[Path]:
     if not BACKUP_ROOT.exists():
         return []
-    return sorted(BACKUP_ROOT.iterdir(), reverse=True)
+    return sorted((p for p in BACKUP_ROOT.iterdir() if p.is_file()), reverse=True)
+
+
+LEGACY_ROOT = BACKUP_ROOT / "legacy"
+
+
+def legacy_snapshot(lines: list[str], source: Path, reason: str) -> Path | None:
+    """what paws took out of a config, kept apart from the rolling backups (which keep the newest 20):
+    a revert can still find it after those are gone. one file per change, with why it went."""
+    if not lines:
+        return None
+    try:
+        LEGACY_ROOT.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%S")
+        target = LEGACY_ROOT / f"{source.name}.{stamp}.yaml"
+        n = 0
+        while target.exists():
+            n += 1
+            target = LEGACY_ROOT / f"{source.name}.{stamp}-{n}.yaml"
+        header = f"# legacy snapshot of {source}\n# {reason}\n# put these lines back where they were to undo it\n"
+        target.write_text(header + "\n".join(lines) + "\n")
+        return target
+    except OSError:
+        return None
+
+
+def legacy_snapshots() -> list[Path]:
+    if not LEGACY_ROOT.exists():
+        return []
+    return sorted((p for p in LEGACY_ROOT.iterdir() if p.is_file()), reverse=True)
 
 
 def restore(path) -> bool:

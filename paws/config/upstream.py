@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
 
+from ..paths import paws_home
 from ..util import http
 from .schema import ordered_keys
 
@@ -25,12 +27,39 @@ def fetch_github_text(timeout=8.0):
         return None
 
 
+_DISK_CACHE = paws_home() / "upstream-config-keys.json"
+
+
+def _from_disk() -> tuple[str, ...] | None:
+    try:
+        data = json.loads(_DISK_CACHE.read_text())
+        if time.time() - float(data.get("at", 0)) < _TTL and isinstance(data.get("keys"), list):
+            return tuple(str(k) for k in data["keys"])
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def _to_disk(keys: tuple[str, ...]) -> None:
+    try:
+        _DISK_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        _DISK_CACHE.write_text(json.dumps({"at": time.time(), "keys": list(keys)}))
+    except OSError:
+        pass
+
+
 def fetch_github_keys(timeout: float = 6.0) -> tuple[str, ...] | None:
+    """SLSsteam's template keys from github, remembered in the process and on disk for six hours: this is
+    asked on menu builds and repair scans, and a fresh process must not wait on the network every time"""
     hit = _cache.get("github")
     if hit and time.time() - hit[0] < _TTL:
         return hit[1]
-    text = fetch_github_text(timeout)
-    keys = keys_in(text) if text is not None else None
+    keys = _from_disk()
+    if keys is None:
+        text = fetch_github_text(timeout)
+        keys = keys_in(text) if text is not None else None
+        if keys is not None:
+            _to_disk(keys)
     _cache["github"] = (time.time(), keys)
     return keys
 
@@ -131,5 +160,9 @@ def prune_obsolete(config_path=None) -> list[str]:
     if not removed:
         return []
     backup.backup_file(path)
+    # the rolling backups keep the newest 20 only: keep the taken-out lines apart too, for a later revert
+    backup.legacy_snapshot(
+        [lines[i] for i in sorted(drop)], path, f"keys the installed SLSsteam doesn't read: {', '.join(removed)}"
+    )
     write(path, "\n".join(l for i, l in enumerate(lines) if i not in drop) + "\n")
     return removed

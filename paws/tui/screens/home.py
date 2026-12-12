@@ -109,6 +109,7 @@ class HomeScreen(Screen):
     def on_screen_resume(self, event):
         settings.forget_presence()  # installing SLSsteam elsewhere brings its menu rows back at once
         self._build_menu()
+        self._build_status()  # and the status lines: they were drawn before the install
         if getattr(self, "_picked_on_mount", False):
             self._picked_on_mount = False
             return
