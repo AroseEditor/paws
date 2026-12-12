@@ -101,6 +101,17 @@ def config_dir(st=None) -> Path | None:
     return Path(st.root) / "config" / CONFIG_DIRNAME
 
 
+def cache_dir(st=None) -> Path | None:
+    """<steamdir>/config/hubcaptools/cache - the ticket cache, one level down from the config"""
+    directory = config_dir(st)
+    return directory / "cache" if directory else None
+
+
+def plugins_dir(st=None) -> Path | None:
+    directory = config_dir(st)
+    return directory / "plugins" if directory else None
+
+
 def proxy_dll(st=None) -> Path | None:
     """the dll the port loads with. it sits next to steam.exe, which is the whole proxy trick"""
     from ..steam.find import find_steam
@@ -123,7 +134,7 @@ def find(config: Path | None = None):
             return None
         cfg = directory / "config.yaml"
         sls = SlsInstall(kind="windows", config=cfg if fs.exists(cfg) else None)
-        sls.cache, sls.plugins = directory / "cache", directory / "plugins"
+        sls.cache, sls.plugins = cache_dir(), plugins_dir()
         sls.lib_dir = directory
         sls.port = "hubcaptools"
         return sls

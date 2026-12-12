@@ -107,6 +107,7 @@ class HomeScreen(Screen):
         self._refresh_art()
 
     def on_screen_resume(self, event):
+        settings.forget_presence()  # installing SLSsteam elsewhere brings its menu rows back at once
         self._build_menu()
         if getattr(self, "_picked_on_mount", False):
             self._picked_on_mount = False
@@ -172,7 +173,12 @@ class HomeScreen(Screen):
         item = getattr(self, "_detail_item", None)
         if item is None:
             return
-        hint = "[#9db0e0]disabled: turn it on in Settings[/]" if item.disabled else "[#9db0e0]enter runs it[/]"
+        if item.disabled and settings.blocked_for_now(item.data):
+            hint = "[#9db0e0]needs SLSsteam - install or update it first[/]"
+        elif item.disabled:
+            hint = "[#9db0e0]disabled: turn it on in Settings[/]"
+        else:
+            hint = "[#9db0e0]enter runs it[/]"
         text = f"[b #ffffff]{item.title}[/]\n\n[#dbe4ff]{item.desc}[/]\n\n{hint}"
         if text != getattr(self, "_detail_text", None):
             self._detail_text = text
@@ -215,7 +221,8 @@ class HomeScreen(Screen):
     def _build_menu(self):
         menu = self.query_one("#menu", Menu)
         entries = self._shown_entries()
-        signature = tuple(key for key, *_ in entries)
+        blocked = {key: settings.blocked_for_now(key) for key, *_ in entries}
+        signature = tuple(blocked.items())
         if signature == getattr(self, "_menu_signature", None) and menu.children:
             menu.focus()
             return
@@ -232,7 +239,15 @@ class HomeScreen(Screen):
             data = None
         menu.extend(
             [
-                MenuItem(key, label, desc, icon, hue=i / max(n - 1, 1), hint=self._dynamic_hint(key, sls, data))
+                MenuItem(
+                    key,
+                    label,
+                    desc,
+                    icon,
+                    disabled=blocked[key],
+                    hue=i / max(n - 1, 1),
+                    hint=self._dynamic_hint(key, sls, data),
+                )
                 for i, (key, label, desc, icon) in enumerate(entries)
             ]
         )
@@ -266,6 +281,9 @@ class HomeScreen(Screen):
 
     def navigate(self, key: str | None):
         if key is None:
+            return
+        if key in settings.FEATURES and settings.blocked_for_now(key):
+            self.query_one(FooterHelp).set_desc("", "needs SLSsteam - install or update it first")
             return
         if key in settings.FEATURES and settings.is_disabled(key):
             self.query_one(FooterHelp).set_desc("", "disabled - enable it in Settings")

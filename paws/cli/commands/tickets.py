@@ -38,6 +38,14 @@ def add_parser(subparsers, common):
 
     show = sp.add_parser("show", parents=[common], help="show both tickets of an app side by side")
     show.add_argument("appid")
+
+    imp = sp.add_parser(
+        "import",
+        parents=[common],
+        help="save a ticket from steam-ticket-generator, a configs.user.ini or an SLSsteam yaml",
+    )
+    imp.add_argument("file", help="file to read, or - for stdin")
+    imp.add_argument("--appid", help="the game it's for (or read it from a name like encryptedTicket_480.yaml)")
     return p
 
 
@@ -62,6 +70,14 @@ def _ask_passphrase(confirm, pfile=None):
     if not pw:
         raise ValueError("passphrase can't be empty")
     return pw
+
+
+def _appid_from_name(name: str) -> str | None:
+    import re
+    from pathlib import Path
+
+    found = re.search(r"(?:encrypted)?ticket_(\d+)\.yaml$", Path(name).name)
+    return found.group(1) if found else None
 
 
 def run(args) -> int:
@@ -93,6 +109,24 @@ def run(args) -> int:
             print(json.dumps([{"filename": t.filename, "appid": t.appid} for t in saved]))
         else:
             print(f"restored {len(saved)} ticket(s): " + ", ".join(t.filename for t in saved))
+        return 0
+
+    if subparsers == "import":
+        from pathlib import Path
+
+        try:
+            text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(errors="replace")
+            appid = args.appid or _appid_from_name(args.file)
+            if not appid:
+                raise ValueError("which appid is this for? pass --appid 480")
+            t = tickets.save_ticket(appid, text)
+        except (ValueError, OSError) as e:
+            print(f"paws: {e}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps({"filename": t.filename, "appid": t.appid, "encrypted": t.encrypted, "steamId": t.steam_id}))
+        else:
+            print(f"saved {t.filename} (steamId {t.steam_id}, {'encrypted' if t.encrypted else 'normal'} ticket)")
         return 0
 
     if subparsers == "share":

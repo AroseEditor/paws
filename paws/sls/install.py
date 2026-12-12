@@ -28,6 +28,18 @@ def merge_user_config(release, user_config_path):
     config.fill_missing(user_config_path)
 
 
+def close_steam() -> bool:
+    """steam keeps the library it loaded and rewrites its own files, so it is closed before an install or
+    update touches them. returns True when it had to close it, False when steam wasn't running"""
+    from ..steam.process import is_running, kill_steam
+
+    if not is_running():
+        return False
+    if not kill_steam():
+        raise SlsError("steam is running and wouldn't close - close it yourself, then try again")
+    return True
+
+
 def install_port(progress=None, allow_unverified: bool = False) -> SlsInstall:
     """windows path. only HubCapTools has something to install - OpenValve is a manager with no
     download and no source, so paws never tries to fetch it, it just reads and writes the config
@@ -42,6 +54,7 @@ def install_port(progress=None, allow_unverified: bool = False) -> SlsInstall:
     from ..paths import HOME
     from ..windows import port
 
+    close_steam()  # the installer writes next to steam.exe, and steam ignores that while it runs
     existing = port.find()
     if existing is not None and existing.port == "openvalve":
         raise SlsError(

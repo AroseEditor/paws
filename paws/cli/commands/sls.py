@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from ... import sls as sls_module
@@ -135,6 +136,8 @@ def run(args) -> int:
         variant = args.variant
         if args.action == "update" and args.source == "github" and before and before.managed_by == "pacman":
             variant = "arch"  # replace the package in place, or the old copy keeps being loaded
+        if sls_module.close_steam():
+            print("steam was running: closed it first", file=sys.stderr)
         source = sls_module.SlsSource(
             name=args.name if args.source == "private" else args.source,
             kind=args.source,

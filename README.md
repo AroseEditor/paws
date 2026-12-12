@@ -380,6 +380,7 @@ all of those take `--dry-run` to show what would change without changing it.
     paws tickets share 480  one line of text to send someone a game's tickets
     paws tickets take CODE  save the tickets from a code someone sent you (--no-add to skip adding the game)
     paws tickets pack 480   pack both tickets into one paws1e string (unpack puts it back)
+    paws tickets import FILE --appid 480   save a ticket from steam-ticket-generator / configs.user.ini / SLS yaml
 
 **SLSsteam, plugins, paws itself**
 

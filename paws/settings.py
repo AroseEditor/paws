@@ -135,6 +135,25 @@ def hidden_for_now(feature: str) -> bool:
     return (feature in NEEDS_STEAM and not steam_present()) or (feature in NEEDS_SLS and not sls_present())
 
 
+# entries that don't strictly need SLSsteam but are pointless (or lie) before it's there: shown greyed
+# out until it's installed instead of vanishing, so the menu still looks like the menu
+LOCKED_WITHOUT_SLS = frozenset({"status", "alias", "settings"})
+
+
+def blocked_for_now(feature: str) -> bool:
+    """shown but not selectable: what it needs isn't on this machine yet"""
+    if feature in LOCKED_WITHOUT_SLS and not sls_present():
+        return True
+    return hidden_for_now(feature)
+
+
+def forget_presence() -> None:
+    """drop the one-second memory of what's installed, so a menu rebuilt right after an install sees it"""
+    global _present, _steam
+    _present = (0.0, True)
+    _steam = (0.0, True)
+
+
 def missing_reason() -> str:
     """the error to show while menus are hidden, empty when nothing is missing"""
     if not steam_present():

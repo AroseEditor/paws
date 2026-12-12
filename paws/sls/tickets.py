@@ -91,6 +91,46 @@ def validate_payload(payload: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9+/=]+", p)) and len(p) % 4 == 0
 
 
+_STEAM_ID_PATTERNS = (
+    r"steamId\s*[:=]\s*\"?(\d{10,})",
+    r"Steam\s*ID\s*[:=]\s*(\d{10,})",
+    r"account_steamid\s*[:=]\s*(\d{10,})",
+    r"steamid\s*[:=]\s*\"?(\d{10,})",
+)
+_TICKET_PATTERNS = (
+    (r"encryptedTicket\s*[:=]\s*([A-Za-z0-9+/=]+)", True),
+    (r"Encrypted App Ticket\s*[:=]\s*([A-Za-z0-9+/=]+)", True),
+)
+
+
+def parse_ticket_text(text: str) -> tuple[str, str, bool] | None:
+    """(steam id, payload, encrypted) from the shapes people actually paste:
+
+    - SLSsteam's cache yaml:       steamId: 765... / encryptedTicket: <base64>
+    - steam-ticket-generator:     Steam ID: 765... / Encrypted App Ticket: <base64>
+    - configs.user.ini (gbe):      [user::general] / account_steamid=765... / ticket=<base64>
+
+    the generator and SLSsteam request the same encrypted app ticket, so one parser serves both.
+    """
+    text = text or ""
+    steam_id = None
+    for pattern in _STEAM_ID_PATTERNS:
+        found = re.search(pattern, text, re.I)
+        if found:
+            steam_id = found.group(1)
+            break
+    ini = bool(re.search(r"\[user::general\]|account_steamid", text, re.I))
+    payload, encrypted = None, False
+    for pattern, enc in (*_TICKET_PATTERNS, (r"\bticket\s*[:=]\s*([A-Za-z0-9+/=]+)", ini)):
+        found = re.search(pattern, text, re.I)
+        if found:
+            payload, encrypted = found.group(1), enc
+            break
+    if not steam_id or not payload:
+        return None
+    return steam_id, payload, encrypted
+
+
 def _ensure_cache_dir():
     d = cache_dir() or _fallback_cache()
     d.mkdir(parents=True, exist_ok=True)
@@ -98,12 +138,15 @@ def _ensure_cache_dir():
 
 
 def save_ticket(appid: str, yaml_text: str, backup: bool = True) -> Ticket:
-    text = yaml_text.strip()
-    steam_id = _val(text, "steamId")
-    payload = _val(text, "ticket") or _val(text, "encryptedTicket")
-    encrypted = "encryptedTicket" in text
-    if not (steam_id and payload and validate_payload(payload)):
-        raise ValueError("that isn't a ticket: it needs steamId and a ticket or encryptedTicket in base64")
+    parsed = parse_ticket_text(yaml_text)
+    if parsed is None:
+        raise ValueError(
+            "that isn't a ticket: paste an SLSsteam yaml (steamId + ticket/encryptedTicket), "
+            "steam-ticket-generator output, or a configs.user.ini"
+        )
+    steam_id, payload, encrypted = parsed
+    if not validate_payload(payload):
+        raise ValueError("the ticket part isn't valid base64")
 
     d = _ensure_cache_dir()
     from ..util.backup import backup_file

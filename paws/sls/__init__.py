@@ -7,7 +7,7 @@ from .archive import extract_archive
 from .desktop import audit_targets, launcher_targets, write_launcher
 from .errors import SlsError
 from .find import SYSTEM_APPS_DIR, SYSTEM_LIB_DIRS, find_all, find_sls
-from .install import install_port, install_release, merge_user_config, update_port
+from .install import close_steam, install_port, install_release, merge_user_config, update_port
 from .model import SlsInstall
 from .release import (
     FORGEJO_API,
@@ -74,6 +74,7 @@ __all__ = [
     "github_releases",
     "headcrab",
     "family",
+    "close_steam",
     "install_port",
     "install_release",
     "installed_tag",

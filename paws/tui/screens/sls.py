@@ -383,6 +383,12 @@ class SlsScreen(Screen):
 
     def _run(self, label, action):
         self.set_out("")
+        try:
+            if sls_module.close_steam():
+                self.app.tell("Steam closed", "it was running, so paws closed it before touching SLSsteam")
+        except sls_module.SlsError as error:
+            self.set_out(f"[#ff7a8a]{error}[/]")
+            return
         self.app.run_job(label, lambda progress: action(lambda f: progress(f, "downloading")), self._installed)
 
     def _installed(self, result):
