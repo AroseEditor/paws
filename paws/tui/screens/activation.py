@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, DataTable, Input, RadioButton, RadioSet, Static, TabbedContent, TabPane
+from textual.widgets import Button, DataTable, Input, Static, TabbedContent, TabPane
 
 from ... import steam
 from ...sls import activation
@@ -18,13 +18,6 @@ from ...util import clipboard
 from ..widgets.footer import FooterHelp
 from ..widgets.header import AppHeader
 from ..widgets.modals import Confirm, ModalInfo, ModalInput, ModalPaste, ModalPick
-
-KINDS = (
-    ("both", "Both tickets"),
-    ("encrypted", "Encrypted only"),
-    ("normal", "Normal only"),
-)
-
 
 HOW = (
     "[b #ffffff]what Make tickets does[/]\n\n"
@@ -67,9 +60,6 @@ class ActivationScreen(Screen):
                         yield Button("Search", id="b-act-search")
                         yield Button("Make tickets", id="b-act-go", variant="primary")
                     yield DataTable(id="act-results", cursor_type="row", zebra_stripes=True)
-                    with RadioSet(id="act-kind"):
-                        for i, (_, label) in enumerate(KINDS):
-                            yield RadioButton(label, value=i == 0)
                     yield Static(HOW, id="act-how", classes="panel", markup=True)
             with TabPane("Use tickets", id="use"):
                 with Vertical(id="act-use"):
@@ -82,6 +72,8 @@ class ActivationScreen(Screen):
                         yield Button("Copy", id="b-copy")
                         yield Button("Delete", id="b-del")
                         yield Button("Share", id="b-share")
+                        yield Button("Receive", id="b-recv")
+                        yield Button("Send", id="b-send")
                         yield Button("Take", id="b-take")
                         yield Button("Backup", id="b-pack")
                         yield Button("Restore", id="b-unpack")
@@ -147,10 +139,6 @@ class ActivationScreen(Screen):
     def action_tab(self, name: str):
         self.query_one("#act-tabs", TabbedContent).active = name
 
-    def _kind(self):
-        i = self.query_one("#act-kind", RadioSet).pressed_index
-        return KINDS[i if i >= 0 else 0][0]
-
     def _draw_tickets(self, keep_message=False):
         t = self._table()
         t.clear(columns=True)
@@ -213,12 +201,19 @@ class ActivationScreen(Screen):
                 self.set_out("[#ff7a8a]type the game's AppId (numbers only)[/]")
                 return
             self.set_out("working: making the ticket (this can take a minute)...")
-            self._activate(appid, self._kind())
+            self._activate(appid, "both")
         elif sid == "b-imp":
             self._import_pressed()
         elif sid == "b-copy":
             self._copy_selected()
         elif sid == "b-share":
+            self._share_selected()
+        elif sid == "b-recv":
+            self.app.push_screen(
+                ModalPaste("paste the code someone sent you (it starts with paws.)", "Receive tickets"),
+                self._receive_code,
+            )
+        elif sid == "b-send":
             self._share_selected()
         elif sid == "b-take":
             self._take_pressed()
@@ -330,25 +325,11 @@ class ActivationScreen(Screen):
         self.app.tell(f"{tk.appid} ready to use", tk.filename)
 
     def _share_selected(self):
+        """everything there is for this game, in one code: never a "which ticket" question"""
         tk = self._selected()
         if tk is None:
             return
-        if len(share_mod.tickets_for(tk.appid)) < 2:
-            self._show_share(tk.appid, None)
-            return
-        self._share_appid = tk.appid
-        self.app.push_screen(
-            ModalPick(
-                f"Share {tk.appid}",
-                "this game has both tickets",
-                [("Both tickets", "both"), ("Encrypted only", "encrypted"), ("Normal only", "normal")],
-            ),
-            self._share_picked,
-        )
-
-    def _share_picked(self, choice):
-        if choice:
-            self._show_share(self._share_appid, None if choice == "both" else choice)
+        self._show_share(tk.appid, None)
 
     def _show_share(self, appid, only):
         try:
@@ -366,6 +347,30 @@ class ActivationScreen(Screen):
             f"{'copied' if copied else 'copy failed, use the popup'}: {kind}, {len(code)} chars. "
             "they paste it into paws. anyone holding it can use these tickets"
         )
+
+    def _receive_code(self, text: str | None):
+        """paste a paws. code: tickets into the cache, the game into the config, everything shown with a copy"""
+        if not text:
+            return
+        try:
+            saved = share_mod.take_code(text, add_game=True)
+        except Exception as error:  # the screen stays usable whatever the code or the config does
+            self.set_out(f"[#ff7a8a]{error}[/]")
+            return
+        self._draw_tickets(keep_message=True)
+        appid = saved[0].appid if saved else ""
+        uid = next((t.steam_id for t in saved if t.steam_id), "?")
+        kinds = ", ".join("encrypted app ticket" if t.encrypted else "ownership ticket" for t in saved) or "none"
+        try:
+            ini = tickets.user_ini_text(appid)
+        except ValueError:
+            ini = None
+        body = (
+            f"appid   {appid}\nuid     {uid}\ntickets {kinds}\n\n"
+            + (f"configs.user.ini:\n{ini}" if ini else "no encrypted ticket, so there's no configs.user.ini to give")
+        )
+        self.app.push_screen(ModalInfo(body, title=f"Received {appid}", copy=ini))
+        self.set_out(f"[#5ff0a0]received[/] {appid}: uid {uid}, {kinds}")
 
     def _take_pressed(self):
         self.app.push_screen(ModalPaste("paste the code someone sent you (paws....)", "Take shared tickets"), self._take)
