@@ -55,8 +55,17 @@ def check(url: str | None = None, branch: str | None = None, checkout: Path | No
                 checkout,
             )
         if git.is_dirty(checkout):
+            files = git.changed_files(checkout)
+            shown = ", ".join(files[:3]) + ("..." if len(files) > 3 else "")
             return Status(
-                "blocked", f"{behind} new, but this checkout has local changes", local, remote, behind, subs, checkout
+                "blocked",
+                f"{behind} new, but local changes hold it ({shown or 'dirty checkout'}). "
+                "`paws update --force` stashes them and updates",
+                local,
+                remote,
+                behind,
+                subs,
+                checkout,
             )
     except git.GitError as error:
         return Status(

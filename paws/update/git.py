@@ -50,6 +50,17 @@ def is_dirty(path: Path) -> bool:
     return bool(_run(["status", "--porcelain", "--untracked-files=no"], path))
 
 
+def changed_files(path: Path) -> list[str]:
+    """the tracked files with local edits, for a message that says what is holding the update"""
+    out = _run(["status", "--porcelain", "--untracked-files=no"], path)
+    files = []
+    for line in out.splitlines():
+        name = line[3:].strip()
+        if name:
+            files.append(name)
+    return files
+
+
 def fetch(path: Path, url: str, branch: str) -> str:
     _run(["fetch", "--quiet", url, branch], path, timeout=FETCH_TIMEOUT)
     return _run(["rev-parse", "FETCH_HEAD"], path)
