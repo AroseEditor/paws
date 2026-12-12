@@ -54,19 +54,8 @@ def check(url: str | None = None, branch: str | None = None, checkout: Path | No
                 subs,
                 checkout,
             )
-        if git.is_dirty(checkout):
-            files = git.changed_files(checkout)
-            shown = ", ".join(files[:3]) + ("..." if len(files) > 3 else "")
-            return Status(
-                "blocked",
-                f"{behind} new, but local changes hold it ({shown or 'dirty checkout'}). "
-                "`paws update --force` stashes them and updates",
-                local,
-                remote,
-                behind,
-                subs,
-                checkout,
-            )
+        # local edits are not a reason to hold on their own: git fast-forwards fine when the incoming
+        # commits don't touch them, and refuses (no data lost) when they do. apply() reports that.
     except git.GitError as error:
         return Status(
             "error", f"couldn't compare with the repo: {error}", local=local, remote=remote, checkout=checkout
@@ -81,6 +70,19 @@ def apply(status: Status, installer: Callable[[Path], tuple[bool, str]] = reinst
     try:
         git.fast_forward(co, status.remote)
     except git.GitError as error:
+        if git.is_dirty(co):
+            files = git.changed_files(co)
+            shown = ", ".join(files[:3]) + ("..." if len(files) > 3 else "")
+            return Status(
+                "blocked",
+                f"update held: git won't overwrite local changes ({shown or 'dirty checkout'}). "
+                "`paws update --force` stashes them and updates",
+                status.local,
+                status.remote,
+                status.behind,
+                status.subjects,
+                co,
+            )
         return Status("error", f"pull failed: {error}", status.local, status.remote, status.behind, status.subjects, co)
     ok, why = installer(co)
     if not ok:

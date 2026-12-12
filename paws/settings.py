@@ -108,10 +108,11 @@ def sls_present():
     if os.environ.get("PAWS_SHOW_ALL"):
         return True
     if time.monotonic() - _present[0] > 1.0:
-        from .sls import headcrab
+        from .sls import build, headcrab
         from .sls.find import find_sls
 
-        _present = (time.monotonic(), find_sls() is not None or bool(headcrab.footprint()))
+        # a leftover config folder isn't an install: require something that can actually run
+        _present = (time.monotonic(), build.runnable(find_sls()) or bool(headcrab.footprint()))
     return _present[1]
 
 

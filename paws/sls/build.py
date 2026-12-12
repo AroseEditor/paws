@@ -60,6 +60,27 @@ def is_port(sls=None) -> bool:
     return bool(sls is not None and sls.kind == "windows")
 
 
+def runnable(sls=None) -> bool:
+    """is something that can actually run installed? a leftover config folder alone doesn't count - the
+    menu would open screens that have nothing to talk to. a library, a port's dll, or OpenValve's config does"""
+    if sls is None:
+        from .find import find_sls
+
+        sls = find_sls()
+    if sls is None:
+        return False
+    if sls.kind == "windows":
+        if sls.port == "openvalve":
+            return bool(sls.config and Path(sls.config).is_file())
+        from ..windows import port
+
+        try:
+            return bool(port.injected())
+        except OSError:
+            return bool(sls.port)
+    return bool(sls.sls_so and Path(sls.sls_so).is_file())
+
+
 def identity(sls=None) -> str:
     """a short, human label for the build that's installed: what it is and who manages it"""
     if sls is None:
