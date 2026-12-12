@@ -11,6 +11,7 @@ from .apps import (
     check_disable_updates_0b,
     check_downloads_blocked,
     check_manifest_code_denied,
+    check_private_layout,
     check_public_build,
     check_steam_sync,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "check_api_pipe",
     "check_additional_apps",
     "check_downloads_blocked",
+    "check_private_layout",
     "check_public_build",
     "check_steam_sync",
     "check_manifest_code_denied",
@@ -104,6 +106,7 @@ def scan(online: bool = False) -> list[Problem]:
         out += check_additional_apps(config_path)
         out += check_downloads_blocked(config_path)
         out += check_disable_updates_0b(config_path)
+        out += check_private_layout(config_path)
         out += check_public_build(config_path)
         out += check_steam_sync(config_path)
         out += check_manifest_code_denied(config_path)

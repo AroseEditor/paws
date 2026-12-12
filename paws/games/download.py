@@ -109,9 +109,65 @@ def known_build() -> bool:
         return False
 
 
+def _is_port() -> bool:
+    """a windows HubCapTools / OpenValve install: public-style, no .so to ask"""
+    try:
+        from ..sls.build import is_port
+
+        return is_port()
+    except Exception:
+        return False
+
+
 def build_reads(key: str) -> bool:
     """would the installed SLSsteam read this config key? unknown build (none installed): assume yes"""
-    return key not in PRIVATE_ONLY or not known_build() or reads(key)
+    if key not in PRIVATE_ONLY:
+        return True
+    if _is_port():
+        return False  # the ports are public-style: AdditionalPackageApps and the rest do nothing there
+    return not known_build() or reads(key)
+
+
+def demote_private_apps(config_path=None) -> list[str]:
+    """a private build's AdditionalPackageApps rows in a build that only reads the public layout (a windows
+    port, or the public SLSsteam): each app gets the AdditionalApps row that actually puts it in the library.
+    returns the appids it moved"""
+    from .. import config
+    from ..config.io import raw_lines
+    from ..config.lines import _code_part, block_end_line, item_key, section_index
+    from ..config.tidy import split_comment
+
+    if packages_supported() or reads("AdditionalPackageApps"):
+        return []
+    path = config_path or config.find_config()
+    if path is None:
+        return []
+    lines = raw_lines(path)
+    index = section_index(lines, "AdditionalPackageApps")
+    if index is None:
+        return []
+    existing = {str(a) for a in (config.parsed(path) or {}).get("AdditionalApps") or []}
+    try:
+        from ..steam.library import owned_appids
+
+        owned = owned_appids()
+    except (ImportError, OSError):
+        owned = set()
+    moved = []
+    for line in lines[index + 1 : block_end_line(lines, index)]:
+        if not _code_part(line).strip():
+            continue
+        appid = str(item_key(line) or "").strip()
+        if not appid.isdigit() or appid in existing:
+            continue
+        if appid in owned:
+            continue  # already in the library: an AdditionalApps row would only override its owner
+        name = split_comment(line)[1]
+        entry = config.render_item("AdditionalApps", {"id": appid, "name": name or appid})
+        if config.add_entry("AdditionalApps", entry, backup=False)[0]:
+            existing.add(appid)
+            moved.append(appid)
+    return moved
 
 
 def drop_private_sections(config_path=None) -> list[str]:
@@ -124,7 +180,7 @@ def drop_private_sections(config_path=None) -> list[str]:
     from ..config.io import raw_lines, write
     from ..config.lines import block_end_line, section_index
 
-    if not known_build() or packages_supported():
+    if (not known_build() and not _is_port()) or packages_supported():
         return []
     path = config_path or config.find_config()
     if path is None:

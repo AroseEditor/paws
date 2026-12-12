@@ -226,6 +226,52 @@ def check_downloads_blocked(config_path: Path) -> list[Problem]:
     ]
 
 
+def check_private_layout(config_path: Path) -> list[Problem]:
+    """a private build's download rows on a build that only reads the public layout (a windows port or the
+    public SLSsteam): the games sit in AdditionalPackageApps, which is never read, so they never show up"""
+    from ...games.download import packages_supported, reads
+
+    if packages_supported() or reads("AdditionalPackageApps"):
+        return []
+    text = safe_read(config_path)
+    if text is None:
+        return []
+    lines = text.splitlines()
+    if section_index(lines, "AdditionalPackageApps") is None:
+        return []
+    rows = _ids(lines, "AdditionalPackageApps")
+    also = _ids(lines, "AdditionalApps")
+    stuck = rows - also  # these are the ones that never reach the library
+    if not rows:
+        return []
+
+    def fix() -> str:
+        from ...games.download import demote_private_apps, drop_private_sections
+
+        moved = demote_private_apps(config_path)
+        drop_private_sections(config_path)
+        return (
+            f"moved {len(moved)} game(s) to AdditionalApps: the installed build doesn't read AdditionalPackageApps"
+            if moved
+            else "took the dead AdditionalPackageApps section out (its games were already in AdditionalApps)"
+        )
+
+    return [
+        Problem(
+            "config.private-layout",
+            f"{len(stuck)} game(s) only in AdditionalPackageApps, which this build doesn't read"
+            if stuck
+            else "AdditionalPackageApps is there but this build doesn't read it",
+            "that section is a private build's download path. the public layout and the windows ports only "
+            "put a game in the library through AdditionalApps"
+            + ("" if stuck else " (every one of these is already in AdditionalApps, so they are fine)"),
+            "move them to AdditionalApps and take the dead private sections out (keys kept for steam)",
+            fix,
+            "error" if stuck else "warn",
+        )
+    ]
+
+
 def check_public_build(config_path: Path) -> list[Problem]:
     """public SLSsteam puts games in the library but can't download them: tell the user instead of a silent 0 B"""
     from ...games.download import ACTIVATION_NOTE, known_build, packages_supported, plugin_downloads

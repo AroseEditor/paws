@@ -46,6 +46,20 @@ def reads(key: str, sls=None) -> bool | None:
     return key.encode() in data
 
 
+def is_port(sls=None) -> bool:
+    """a windows SLSsteam port (HubCapTools / OpenValve) rather than the linux .so.
+
+    the ports are built on the public client: there is no .so to ask, and no private-only
+    section is read through them, so paws treats them as public-style instead of guessing
+    "unknown build, maybe private" and writing rows they never read
+    """
+    if sls is None:
+        from .find import find_sls
+
+        sls = find_sls()
+    return bool(sls is not None and sls.kind == "windows")
+
+
 def identity(sls=None) -> str:
     """a short, human label for the build that's installed: what it is and who manages it"""
     if sls is None:
