@@ -53,15 +53,17 @@ def _bulk(args, parsed):
     if args.json:
         print(json.dumps(result))
     else:
+        from ... import helpful
+
         if result["added"]:
             head = f"added {result['added']} new entr{'y' if result['added'] == 1 else 'ies'} for {result['games']} game(s)"
         elif result["errors"]:
-            head = "nothing new"
+            head = f"nothing was added ({result['games']} game(s) tried)"
         else:
             head = f"nothing new: all {result['games']} game(s) were already there"
-        print(head + (f", {len(result['errors'])} error(s)" if result["errors"] else ""))
+        print(head + (f", {len(result['errors'])} problem(s)" if result["errors"] else ""))
         for error in result["errors"][:10]:
-            print(f"  {error}")
+            print(f"  ! {helpful.with_hint(error)}")
     return 1 if result["errors"] else 0
 
 
@@ -127,10 +129,18 @@ def _run(args) -> int:
     if args.json:
         print(json.dumps({"plan": [c.__dict__ for c in plan.changes()], "result": result}))
     else:
-        if result["applied"] and not result.get("added"):
-            print(f"nothing new: {plan.appid} was already there")
+        from ... import helpful
+
+        label = f"{plan.name} ({plan.appid})" if plan.name else str(plan.appid)
+        added = helpful.added_count(result)
+        if result["errors"]:
+            print(f"{label}: {added} entr{'y' if added == 1 else 'ies'} added, {len(result['errors'])} problem(s)")
+        elif added:
+            print(f"added {label}: {added} new entr{'y' if added == 1 else 'ies'}")
+        elif result["applied"]:
+            print(f"{label}: {result['applied']} change(s) applied")
         else:
-            print(f"applied {result['applied']} change(s), {len(result['errors'])} error(s)")
+            print(f"nothing to do: {label} was already there")
         for error in result["errors"]:
-            print(f"  {error}")
+            print(f"  ! {helpful.with_hint(error)}")
     return 1 if result.get("free") or result["errors"] else 0

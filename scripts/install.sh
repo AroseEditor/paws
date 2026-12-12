@@ -141,7 +141,13 @@ if [ "$TYPE" = riced ]; then SPEC="$SRC[riced]"; else SPEC="$SRC"; fi
 if [ "$DRY" = 1 ]; then
     run "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"
 else
-    "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"
+    if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$SPEC"; then
+        step_note "pip couldn't install it"
+        say "  -> check your internet connection and try again"
+        say "     a build error usually names a missing system package (python headers, a C library)"
+        say "     an old python can be the cause too: try --python python3.11"
+        exit 1
+    fi
     if [ "$TYPE" = minimal ]; then (cd / && "$VENV/bin/python" -m paws.riced prune >/dev/null 2>&1 || true); fi
     step_ok
 fi

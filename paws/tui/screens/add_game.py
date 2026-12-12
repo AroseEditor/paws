@@ -429,17 +429,27 @@ class AddGameScreen(Screen):
         try:
             result = games.apply_bulk([plan for plan, _label in self._queue])
         except Exception as e:  # the list stays, so nothing has to be picked again
-            self.set_hint(f"[#ff7a8a]{e}[/]")
+            from ... import helpful
+
+            self.set_hint(f"[#ff7a8a]{helpful.with_hint(e)}[/]")
             return
+        from ... import helpful
         from ...games.background import name_rows
 
         self.run_worker(name_rows, thread=True, group="add-names")  # imported files may not have said their game's name
         self._queue = []
         self._draw_queue()
-        self.set_hint(f"[#5ff0a0]added {len(names)} game(s)[/] [#ff7a8a]errors={len(result['errors'])}[/]")
-        if result["errors"]:
-            self.app.tell(f"added {len(names)} game(s), with problems", str(result["errors"][0])[:160], "warning")
+        added, errors = helpful.added_count(result), result["errors"]
+        if errors:
+            hint = helpful.explain(errors[0])
+            self.set_hint(
+                f"[#ffd75f]{added} entr{'y' if added == 1 else 'ies'} added for {result.get('games', len(names))} "
+                f"game(s), {len(errors)} problem(s)[/]\n[#ff7a8a]{errors[0]}[/]"
+                + (f"\n[#9db0e0]fix: {hint}[/]" if hint else "")
+            )
+            self.app.tell(f"added with {len(errors)} problem(s)", str(errors[0])[:160], "warning")
         else:
+            self.set_hint(f"[#5ff0a0]added {added} entr{'y' if added == 1 else 'ies'} for {len(names)} game(s)[/]")
             self.app.tell(f"added {len(names)} game(s)", ", ".join(names)[:160])
 
     def action_pop(self):

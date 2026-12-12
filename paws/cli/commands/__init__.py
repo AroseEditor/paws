@@ -20,6 +20,7 @@ NAMES = (
     "art",
     "settings",
     "update",
+    "uninstall",
     "launch",
     "notify",
     "fix",

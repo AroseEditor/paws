@@ -15,6 +15,14 @@ from ..widgets.header import AppHeader
 from ..widgets.jobbar import JobBar
 
 
+SEV = {
+    "error": ("FAIL", "#ff7a8a"),
+    "warn": ("WARN", "#ffd75f"),
+    "ok": ("OK", "#5ff0a0"),
+    "info": ("··", "#7f8db5"),
+}
+
+
 class DoctorScreen(Screen):
     DEFAULT_CLASSES = "page"
 
@@ -83,13 +91,6 @@ class DoctorScreen(Screen):
 
     _drawn = -1
 
-    _SEV = {
-        "error": ("FAIL", "#ff7a8a"),
-        "warn": ("WARN", "#ffd75f"),
-        "ok": ("OK", "#5ff0a0"),
-        "info": ("··", "#7f8db5"),
-    }
-
     def _draw(self):
         """shows whatever the app already knows, so opening this page does no checking of its own"""
         report = self.app.doctor_report
@@ -102,11 +103,11 @@ class DoctorScreen(Screen):
         if report and report.checks:
             groups: dict[str, list] = {}
             for check in report.checks:
-                groups.setdefault(check.severity if check.severity in self._SEV else "info", []).append(check)
+                groups.setdefault(check.severity if check.severity in SEV else "info", []).append(check)
             bits = []
             for sev, word in (("error", "problem(s)"), ("warn", "warning(s)"), ("ok", "ok")):
                 if groups.get(sev):
-                    bits.append(f"[b {self._SEV[sev][1]}]{len(groups[sev])} {word}[/]")
+                    bits.append(f"[b {SEV[sev][1]}]{len(groups[sev])} {word}[/]")
             if bits:
                 lines += [" · ".join(bits), ""]
             for sev in ("error", "warn", "ok", "info"):
@@ -125,10 +126,14 @@ class DoctorScreen(Screen):
 
     @classmethod
     def _row(cls, check):
-        mark, colour = cls._SEV.get(check.severity, cls._SEV["info"])
+        from ...helpful import explain
+
+        mark, colour = SEV.get(check.severity, SEV["info"])
         detail = escape(check.detail)
         detail = f"[#9aa5c4]{detail}[/]" if check.severity in ("ok", "info") else f"[#e6ecff]{detail}[/]"
-        return f"[b {colour}]{mark:<4}[/] [b]{escape(check.label)}[/b]  {detail}"
+        hint = explain(check.detail) if check.severity in ("warn", "error") else None
+        row = f"[b {colour}]{mark:<4}[/] [b]{escape(check.label)}[/b]  {detail}"
+        return row + (f"\n     [#7f8db5]→ {escape(hint)}[/]" if hint else "")
 
     def action_pop(self):
         self.app.pop_screen()

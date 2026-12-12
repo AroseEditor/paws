@@ -55,10 +55,15 @@ class Doctor:
         return len([c for c in self.checks if c.severity == "error"])
 
     def report(self) -> str:
+        from ..helpful import explain
+
         lines = []
         for c in self.checks:
             mark = "OK " if c.severity == "ok" else ("!! " if c.severity == "error" else "-- ")
             lines.append(f"{mark}[{c.severity.upper():5}] {c.label}: {c.detail}")
+            hint = explain(c.detail) if c.severity in ("warn", "error") else None
+            if hint:
+                lines.append(f"      -> {hint}")
         return "\n".join(lines)
 
 

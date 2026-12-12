@@ -210,6 +210,8 @@ paws needs python 3.9+ and steam. git is only for `paws update`. **one command, 
 
 it makes a private python env in `~/.local/share/paws`, links `paws` into `~/.local/bin`, adds the icon + app menu entry, fetches the download plugin for ur steam / SLSsteam build and sets up ur shells PATH (fish, zsh or bash). keep the folder u cloned, `paws update` pulls new versions from it. `./scripts/install.sh --dry-run` shows what it would do first; `--no-download-plugin` skips the plugin step (run `paws plugins download` later).
 
+to remove paws again: `paws uninstall` (it keeps ur settings, SLSsteam's config and the folder u cloned; `--purge` also removes paws' own config and backups, `--dry-run` shows the list first).
+
 if it says it cant make an environment, ur distro ships python without the venv module: `sudo apt install python3-venv` (debian, ubuntu, mint, pop, kali, parrot). on steamos, bazzite and other readonly systems it works as is.
 
 pick the look when u install: `./scripts/install.sh --riced` or `--minimal` (the one-liner installer takes the same flags, and both ask if u leave them out). riced is the full thing, background picture, banner, ascii art, mini games, desktop notifications. minimal is a plain terminal ui in ur own colours: no pictures, no mini games, no art, and notifications only inside the app. switch any time in Settings > Type, it applies right away. no steam yet? `paws doctor` prints the install line for ur package manager. `paws desktop` re-adds the icon and app menu entry (`--shortcut` puts one on ur desktop too, or tick it in Settings).
