@@ -131,6 +131,10 @@ def grab(appid: str, timeout: float, write_cache: bool = True) -> GrabResult:
     except subprocess.TimeoutExpired:
         return GrabResult("the ticket helper hung", appid=str(appid))
     if done.returncode != 0:
+        if done.returncode < 0:  # killed by a signal, e.g. a segfault in the steam api
+            crash = f"the ticket helper crashed (signal {-done.returncode})"
+            lines = done.stdout.strip().splitlines() or [crash]
+            return GrabResult(f"{lines[-1]} ({crash})" if lines[-1] != crash else crash, appid=str(appid))
         lines = done.stdout.strip().splitlines() or [f"the ticket helper failed ({done.returncode})"]
         return GrabResult(lines[-1], appid=str(appid))
     payload = _last_json(done.stdout)
@@ -175,6 +179,9 @@ def _main(appid: str, timeout: float, lib_path: str, cache_dir: str | None = Non
     ]
     lib.SteamAPI_ISteamUser_GetEncryptedAppTicket.restype = ctypes.c_bool
     try:
+        # argtypes matters here: without it ctypes passes the interface pointer as a 32-bit int,
+        # cutting a 64-bit address in half and segfaulting inside the call
+        lib.SteamAPI_ISteamUser_GetSteamID.argtypes = [ctypes.c_void_p]
         lib.SteamAPI_ISteamUser_GetSteamID.restype = ctypes.c_uint64
     except AttributeError:
         pass
