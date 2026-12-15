@@ -77,6 +77,20 @@ def owned_appids() -> set[str]:
     return out
 
 
+def game_dir(appid: str) -> Path | None:
+    """where a game is actually installed (the appmanifest's installdir), or None"""
+    for folder in library_paths():
+        acf = folder / "steamapps" / f"appmanifest_{appid}.acf"
+        try:
+            text = acf.read_text(errors="replace")
+        except OSError:
+            continue
+        found = re.search(r'"installdir"\s+"([^"]+)"', text)
+        if found:
+            return folder / "steamapps" / "common" / found.group(1)
+    return None
+
+
 def installed_games() -> dict[str, str]:
     """appid -> name for everything actually installed, read straight from each library's own
     appmanifest_<id>.acf files. entirely local and offline - unlike the public store search,

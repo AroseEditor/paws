@@ -26,17 +26,64 @@ INIT_OK = 0
 SETTLE = 3.0  # keep the pipe open a moment after the ticket so the ownership ticket can land too
 
 
-def api_lib() -> Path | None:
-    """steam ships libsteam_api.so in its own runtime folder, so no game has to provide one"""
+def api_lib(appid: str | None = None) -> Path | None:
+    """libsteam_api.so to load: the one steam ships, the game's own, or one you supplied.
+
+    steam used to keep a copy in steamrt64/ (and still does on some layouts: linux64/,
+    ubuntu12_32/ and the soldier runtime on others), but a current client can ship none at all.
+    nearly every game brings its own, so an installed game's folder is checked next. if neither
+    has one, put a copy at ~/.config/paws/libsteam_api.so or point PAWS_STEAM_API_LIB at it.
+    only a copy matching this python's word size can be loaded.
+    """
+    import os
+    import struct
+
     from ..steam.find import find_steam
 
+    override = os.environ.get("PAWS_STEAM_API_LIB")
+    if override:
+        given = Path(override).expanduser()
+        if given.is_file():
+            return given
+    from ..paths import paws_home
+
+    local = paws_home() / "libsteam_api.so"
+    if local.is_file():
+        return local
     st = find_steam()
     roots = [Path(st.root)] if st and st.root else []
     roots += [Path.home() / ".local/share/Steam", Path.home() / ".steam/steam"]
+    want = struct.calcsize("P") * 8
+    names = ("linux64", "steamrt64") if want == 64 else ("ubuntu12_32",)
+    seen = set()
     for root in roots:
-        lib = root / "steamrt64/libsteam_api.so"
-        if lib.exists():
-            return lib
+        try:
+            real = root.resolve()
+        except OSError:
+            real = root
+        if real in seen:
+            continue
+        seen.add(real)
+        for name in names:
+            lib = root / name / "libsteam_api.so"
+            if lib.is_file():
+                return lib
+        if want == 64:  # the soldier runtime's own 64-bit copy, wherever the client put it
+            runtime = sorted(root.glob("ubuntu12_32/steam-runtime/packages/soldier_*/amd64/usr/lib/*/libsteam_api.so"))
+            if runtime:
+                return runtime[-1]
+    if appid:  # the game ships one (it needs it to talk to steam itself)
+        try:
+            from ..steam.library import game_dir
+
+            base = game_dir(str(appid))
+        except (ImportError, OSError):
+            base = None
+        if base is not None and base.is_dir():
+            for pattern in ("libsteam_api.so", "*/libsteam_api.so", "*/*/libsteam_api.so", "*/*/*/libsteam_api.so"):
+                for candidate in sorted(base.glob(pattern)):
+                    if candidate.is_file():
+                        return candidate
     return None
 
 
@@ -68,9 +115,12 @@ def cache_dir_for() -> Path:
 
 def grab(appid: str, timeout: float, write_cache: bool = True) -> GrabResult:
     """run the helper. returns a GrabResult - never raises for the ordinary failures"""
-    lib = api_lib()
+    lib = api_lib(appid)
     if lib is None:
-        return GrabResult("couldn't find steam's libsteam_api.so (steamrt64)")
+        return GrabResult(
+            "couldn't find libsteam_api.so (steam has none here and the game isn't installed). put one at "
+            "~/.config/paws/libsteam_api.so or set PAWS_STEAM_API_LIB"
+        )
     env = dict(os.environ, SteamAppId=str(appid), SteamGameId=str(appid))
     env.pop("LD_AUDIT", None)
     argv = [sys.executable, "-m", "paws.sls.grabber", str(appid), str(timeout), str(lib)]
