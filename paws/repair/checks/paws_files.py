@@ -81,22 +81,55 @@ def check_tickets() -> list[Problem]:
         for f in d.glob("*.yaml")
         if re.search(r"(ticket|encryptedTicket)_\d+\.yaml$", f.name) and tickets.load_ticket_file(f) is None
     ]
-    if not bad:
-        return []
+    out = []
+    if bad:
 
-    def fix() -> str:
-        quarantine = d / "broken"
-        quarantine.mkdir(exist_ok=True)
-        for f in bad:
-            f.rename(quarantine / f"{f.name}.{stamp()}")
-        return f"moved {len(bad)} to {quarantine}"
+        def fix() -> str:
+            quarantine = d / "broken"
+            quarantine.mkdir(exist_ok=True)
+            for f in bad:
+                f.rename(quarantine / f"{f.name}.{stamp()}")
+            return f"moved {len(bad)} to {quarantine}"
 
-    return [
-        Problem(
-            "tickets.corrupt",
-            f"{len(bad)} ticket file(s) can't be read",
-            ", ".join(f.name for f in bad[:3]),
-            "move them into a `broken` folder next to the cache (make new ones with Activation)",
-            fix,
+        out.append(
+            Problem(
+                "tickets.corrupt",
+                f"{len(bad)} ticket file(s) can't be read",
+                ", ".join(f.name for f in bad[:3]),
+                "move them into a `broken` folder next to the cache (make new ones with Activation)",
+                fix,
+            )
         )
-    ]
+
+    # a bare encrypted app ticket (GBE / steam-ticket-generator style) in SLSsteam's cache: SLSsteam
+    # parses that file as CMsgClientRequestEncryptedAppTicketResponse, so it reads app_id=2 and a
+    # failed result and the game is handed no usable ticket (Denuvo shows an error, not 000)
+    bare = []
+    for f in d.glob("encryptedTicket_*.yaml"):
+        t = tickets.load_ticket_file(f)
+        if t is not None and t.encrypted and tickets.needs_wrap(t.payload):
+            bare.append((f, t))
+    if bare:
+
+        def fix_wrap() -> str:
+            from ...util import backup as backup_mod
+
+            for f, t in bare:
+                backup_mod.backup_file(f)
+                wrapped = tickets.wrap_encrypted(t.appid, t.payload)
+                f.write_text(tickets.Ticket(appid=t.appid, encrypted=True, steam_id=t.steam_id, payload=wrapped).to_yaml())
+            return f"wrapped {len(bare)} encrypted ticket(s) the way SLSsteam reads them"
+
+        out.append(
+            Problem(
+                "tickets.bare-encrypted",
+                f"{len(bare)} encrypted ticket(s) are the bare ticket, not SLSsteam's response",
+                "SLSsteam parses the cache as CMsgClientRequestEncryptedAppTicketResponse. a bare ticket "
+                "reads as app_id=2 and a failed result, so the game gets no valid ticket and Denuvo shows "
+                "an error instead of 000",
+                "wrap them in the response SLSsteam expects (a backup is kept)",
+                fix_wrap,
+                "error",
+            )
+        )
+    return out

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,6 +93,125 @@ def validate_payload(payload: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9+/=]+", p)) and len(p) % 4 == 0
 
 
+# ---- the two wrappers around the same encrypted app ticket -------------------------------------
+# SLSsteam's cache holds the serialized CMsgClientRequestEncryptedAppTicketResponse
+# (app_id, eresult, encrypted_app_ticket): its recvEncryptedAppTicket does msg.SerializeAsString()
+# and later msg.ParseFromString(file). GBE's configs.user.ini and steam-ticket-generator hold the
+# bare EncryptedAppTicket. Same ticket, different wrapper - and SLSsteam parses the file as the
+# response, so a bare ticket reads as app_id=2, eresult=<garbage>, and the game is handed a failed
+# response (Denuvo then says error 08 instead of 000). both directions are converted here.
+
+
+def _varint(data: bytes, at: int) -> tuple[int, int]:
+    number = shift = 0
+    while at < len(data) and shift < 64:
+        byte = data[at]
+        at += 1
+        number |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return number, at
+        shift += 7
+    raise ValueError("bad varint")
+
+
+def _fields(data: bytes) -> list[tuple[int, int, object]]:
+    out, at = [], 0
+    while at < len(data):
+        tag, at = _varint(data, at)
+        field, wire = tag >> 3, tag & 7
+        if wire == 0:
+            value, at = _varint(data, at)
+        elif wire == 2:
+            size, at = _varint(data, at)
+            value, at = data[at : at + size], at + size
+        elif wire == 5:
+            value, at = data[at : at + 4], at + 4
+        elif wire == 1:
+            value, at = data[at : at + 8], at + 8
+        else:
+            raise ValueError(f"unknown protobuf wire type {wire}")
+        out.append((field, wire, value))
+    return out
+
+
+def _encode_varint(number: int) -> bytes:
+    out = bytearray()
+    while number > 0x7F:
+        out.append(number & 0x7F | 0x80)
+        number >>= 7
+    out.append(number)
+    return bytes(out)
+
+
+def _split_encrypted(payload: str) -> tuple[bytes, bool]:
+    """(bare EncryptedAppTicket bytes, was wrapped in the SLSsteam response)"""
+    raw = base64.b64decode(payload, validate=False)
+    fields = _fields(raw)
+    packed = {f: v for f, w, v in fields if w == 2}
+    numbers = {f: v for f, w, v in fields if w == 0}
+    if 3 in packed and 1 in numbers and 2 in numbers:
+        return packed[3], True
+    return raw, False
+
+
+def is_wrapped(payload: str) -> bool:
+    """is this already the response SLSsteam's cache parses (rather than a bare ticket from GBE)"""
+    try:
+        _raw, wrapped = _split_encrypted(payload)
+    except (ValueError, binascii.Error):
+        return False
+    return wrapped
+
+
+def needs_wrap(payload: str) -> bool:
+    """a bare encrypted app ticket that SLSsteam would misread as a failed response"""
+    try:
+        raw, wrapped = _split_encrypted(payload)
+    except (ValueError, binascii.Error):
+        return False
+    return not wrapped and _looks_like_ticket(raw)
+
+
+def unwrap_encrypted(payload: str) -> str:
+    """the bare EncryptedAppTicket, however it was stored (GBE and the generator use this shape)"""
+    try:
+        raw, _wrapped = _split_encrypted(payload)
+    except (ValueError, binascii.Error):
+        return payload
+    return base64.b64encode(raw).decode()
+
+
+def _looks_like_ticket(raw: bytes) -> bool:
+    """an EncryptedAppTicket has a version (field 1, varint) and encrypted_ticket (field 5, bytes)"""
+    try:
+        fields = _fields(raw)
+    except ValueError:
+        return False
+    packed = {f for f, w, _v in fields if w == 2}
+    numbers = {f for f, w, _v in fields if w == 0}
+    return 5 in packed and 1 in numbers
+
+
+def wrap_encrypted(appid: str, payload: str) -> str:
+    """the CMsgClientRequestEncryptedAppTicketResponse SLSsteam's cache parses.
+
+    already wrapped, or not an encrypted app ticket at all (a ticket from another tool, a test
+    blob), comes back untouched - an envelope is only made around something that is one
+    """
+    try:
+        raw, wrapped = _split_encrypted(payload)
+    except (ValueError, binascii.Error):
+        return payload
+    if wrapped or not str(appid).isdigit() or not _looks_like_ticket(raw):
+        return payload
+    body = (
+        _encode_varint(1 << 3) + _encode_varint(int(appid))
+        + _encode_varint(2 << 3) + _encode_varint(1)
+        + _encode_varint(3 << 3 | 2) + _encode_varint(len(raw)) + raw
+    )
+    return base64.b64encode(body).decode()
+
+
 _STEAM_ID_PATTERNS = (
     r"steamId\s*[:=]\s*\"?(\d{10,})",
     r"Steam\s*ID\s*[:=]\s*(\d{10,})",
@@ -147,6 +268,8 @@ def save_ticket(appid: str, yaml_text: str, backup: bool = True) -> Ticket:
     steam_id, payload, encrypted = parsed
     if not validate_payload(payload):
         raise ValueError("the ticket part isn't valid base64")
+    if encrypted:
+        payload = wrap_encrypted(appid, payload)  # SLSsteam parses the response, GBE stores the bare ticket
 
     d = _ensure_cache_dir()
     from ..util.backup import backup_file
@@ -163,6 +286,8 @@ def save_ticket(appid: str, yaml_text: str, backup: bool = True) -> Ticket:
 def make_ticket_file(appid: str, steam_id: str, payload: str, encrypted: bool, backup: bool = True) -> Ticket:
     if not validate_payload(payload):
         raise ValueError("the ticket part isn't valid base64")
+    if encrypted:
+        payload = wrap_encrypted(appid, payload)  # SLSsteam parses the response, GBE stores the bare ticket
     d = _ensure_cache_dir()
     from ..util.backup import backup_file
 
@@ -203,7 +328,8 @@ def user_ini_text(appid: str) -> str:
         raise ValueError(
             f"no encrypted app ticket cached for {appid} - GBE reads that one, make it first (activation)"
         )
-    return f"[user::general]\naccount_steamid={enc.steam_id}\nticket={enc.payload}\n"
+    # GBE wants the bare EncryptedAppTicket, SLSsteam's cache keeps the response around it
+    return f"[user::general]\naccount_steamid={enc.steam_id}\nticket={unwrap_encrypted(enc.payload)}\n"
 
 
 def export_zip(appid: str, dest_dir: Path) -> Path:

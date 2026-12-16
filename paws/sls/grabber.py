@@ -164,11 +164,80 @@ def _last_json(text: str) -> dict | None:
     return None
 
 
+ENCRYPTED_TICKET_RESPONSE = 154  # EncryptedAppTicketResponse_t: k_iSteamUserCallbacks (100) + 54
+ERESULT_OK = 1
+_ERESULTS = {
+    1: "OK",
+    2: "Fail",
+    3: "NoConnection",
+    5: "InvalidPassword",
+    6: "LoggedInElsewhere",
+    8: "InvalidParam",
+    9: "FileNotFound",
+    10: "Busy",
+    11: "InvalidState",
+    15: "AccessDenied",
+    16: "Timeout",
+    17: "Banned",
+    20: "ServiceUnavailable",
+    21: "NotLoggedOn",
+    22: "Pending",
+    25: "LimitExceeded",
+    26: "Revoked",
+    27: "Expired",
+}
+
+
+def _eresult(code: int) -> str:
+    return _ERESULTS.get(code, f"EResult {code}")
+
+
+class _CallbackMsg(ctypes.Structure):
+    _fields_ = [
+        ("m_hSteamUser", ctypes.c_int),
+        ("m_iCallback", ctypes.c_int),
+        ("m_pubParam", ctypes.c_void_p),
+        ("m_cubParam", ctypes.c_int),
+    ]
+
+
+def _request_ticket(lib, user, pipe, timeout: float) -> tuple[str | None, str | None]:
+    """(bare encrypted ticket base64, why not).
+
+    the response callback is the clean signal (the ticket-grabber waits on it), but the Steam
+    client can also answer GetEncryptedAppTicket straight from its own cache without ever
+    dispatching one - so a ready ticket counts too, and a callback is only used to report an
+    error or a refusal.
+    """
+    callback = _CallbackMsg()
+    buf, size = ctypes.create_string_buffer(4096), ctypes.c_uint32(0)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        lib.SteamAPI_ManualDispatch_RunFrame(pipe)
+        while lib.SteamAPI_ManualDispatch_GetNextCallback(pipe, ctypes.byref(callback)):
+            code = None
+            if callback.m_iCallback == ENCRYPTED_TICKET_RESPONSE and callback.m_pubParam:
+                code = ctypes.cast(callback.m_pubParam, ctypes.POINTER(ctypes.c_int))[0]
+            lib.SteamAPI_ManualDispatch_FreeLastCallback(pipe)
+            if code is not None and code != ERESULT_OK:
+                return None, f"steam refused the ticket: EResult {code} ({_eresult(code)})"
+        if lib.SteamAPI_ISteamUser_GetEncryptedAppTicket(user, buf, len(buf), ctypes.byref(size)) and size.value:
+            return base64.b64encode(buf.raw[: size.value]).decode("ascii"), None
+        time.sleep(0.1)
+    return None, "steam never sent the encrypted ticket (does this account own the game?)"
+
+
 def _main(appid: str, timeout: float, lib_path: str, cache_dir: str | None = None) -> int:
     lib = ctypes.CDLL(lib_path)
     lib.SteamAPI_InitFlat.argtypes = [ctypes.c_char_p]
     lib.SteamAPI_InitFlat.restype = ctypes.c_int
     lib.SteamAPI_SteamUser_v023.restype = ctypes.c_void_p
+    lib.SteamAPI_GetHSteamPipe.restype = ctypes.c_int
+    lib.SteamAPI_ManualDispatch_Init.argtypes = []
+    lib.SteamAPI_ManualDispatch_RunFrame.argtypes = [ctypes.c_int]
+    lib.SteamAPI_ManualDispatch_GetNextCallback.argtypes = [ctypes.c_int, ctypes.POINTER(_CallbackMsg)]
+    lib.SteamAPI_ManualDispatch_GetNextCallback.restype = ctypes.c_bool
+    lib.SteamAPI_ManualDispatch_FreeLastCallback.argtypes = [ctypes.c_int]
     lib.SteamAPI_ISteamUser_RequestEncryptedAppTicket.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
     lib.SteamAPI_ISteamUser_RequestEncryptedAppTicket.restype = ctypes.c_uint64
     lib.SteamAPI_ISteamUser_GetEncryptedAppTicket.argtypes = [
@@ -191,31 +260,28 @@ def _main(appid: str, timeout: float, lib_path: str, cache_dir: str | None = Non
         why = error.value.decode(errors="replace") or "is steam running and logged in?"
         print(f"steam wouldn't let {appid} connect: {why}")
         return 2
+    lib.SteamAPI_ManualDispatch_Init()
     try:
         user = lib.SteamAPI_SteamUser_v023()
         if not user or not lib.SteamAPI_ISteamUser_RequestEncryptedAppTicket(user, None, 0):
             print("steam refused the ticket request")
             return 3
-        buf, size = ctypes.create_string_buffer(4096), ctypes.c_uint32(0)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            lib.SteamAPI_RunCallbacks()
-            if lib.SteamAPI_ISteamUser_GetEncryptedAppTicket(user, buf, len(buf), ctypes.byref(size)) and size.value:
-                end = time.time() + SETTLE
-                while time.time() < end:
-                    lib.SteamAPI_RunCallbacks()
-                    time.sleep(0.25)
-                steam_id = _steam_id(lib, user)
-                payload = base64.b64encode(buf.raw[: size.value]).decode("ascii")
-                result = {"appid": appid, "steamId": steam_id, "payload": payload, "size": int(size.value)}
-                written = _write_cache(appid, steam_id, payload, cache_dir)
-                if written:
-                    result["cache"] = str(written)
-                print(json.dumps(result))
-                return 0
-            time.sleep(0.25)
-        print("steam never sent the encrypted ticket (does this account own the game?)")
-        return 4
+        pipe = lib.SteamAPI_GetHSteamPipe()
+        bare, why = _request_ticket(lib, user, pipe, timeout)
+        if bare is None:
+            print(why)
+            return 5
+        steam_id = _steam_id(lib, user)
+        from .tickets import wrap_encrypted
+
+        # SLSsteam's cache parses the response envelope, not the bare ticket (see tickets.wrap_encrypted)
+        stored = wrap_encrypted(appid, bare)
+        result = {"appid": appid, "steamId": steam_id, "payload": stored, "size": len(base64.b64decode(bare))}
+        written = _write_cache(appid, steam_id, stored, cache_dir)
+        if written:
+            result["cache"] = str(written)
+        print(json.dumps(result))
+        return 0
     finally:
         lib.SteamAPI_Shutdown()
 
