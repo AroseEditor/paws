@@ -84,6 +84,32 @@ def drops(steam_id: str | None = None) -> list[dict]:
     return parse_badges(text)
 
 
+def plugin_games() -> list[dict] | None:
+    """the owned-and-in-library list cardfarm.lua wrote, or None when the plugin isn't installed.
+
+    the plugin asks steam itself (CUser:isSubscribed) for every app in the library, so this is
+    the exact set that can be farmed - better than the badge page, which only knows about card
+    drops and needs a public profile
+    """
+    from .sls.tickets import cache_dir
+
+    directory = cache_dir()
+    if directory is None:
+        return None
+    try:
+        lines = (Path(directory) / "farm-games.txt").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    rows = []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        appid, _, name = line.partition("\t")
+        if appid.strip().isdigit():
+            rows.append({"appid": appid.strip(), "name": name.strip(), "drops": "?"})
+    return rows
+
+
 # ---- state ------------------------------------------------------------------------------------
 def load_state() -> dict:
     try:

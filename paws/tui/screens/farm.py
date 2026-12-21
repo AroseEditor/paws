@@ -68,24 +68,31 @@ class FarmScreen(Screen):
     # ---- the list ------------------------------------------------------------------------------
     @work(thread=True, exclusive=True, group="farm-drops")
     def _load_drops(self):
-        try:
-            rows = farm.drops()
-            note = ""
-        except (ValueError, OSError) as error:
-            rows, note = [], f"[#ff7a8a]{error}[/]"
-        if not rows and not note:
-            note = "[#9db0e0]badge page had nothing - showing your library, drops unknown[/]"
+        # the SLSsteam plugin first: it asks steam which library apps the account owns, so it's exact
+        rows = farm.plugin_games()
+        note = ""
+        if rows:
+            note = f"[#9db0e0]{len(rows)} game(s) from cardfarm.lua (in your library and owned by your account)[/]"
+        else:
             try:
-                from ...steam.library import installed_games, owned_appids
+                rows = farm.drops()
+            except (ValueError, OSError) as error:
+                rows, note = [], f"[#ff7a8a]{error}[/]"
+            if rows:
+                note = ""
+            elif not note:
+                note = "[#9db0e0]badge page had nothing - showing your library, drops unknown[/]"
+                try:
+                    from ...steam.library import installed_games, owned_appids
 
-                owned = owned_appids()
-                rows = [
-                    {"appid": appid, "name": name, "drops": "?"}
-                    for appid, name in sorted(installed_games().items(), key=lambda r: r[1].lower())
-                    if appid in owned
-                ]
-            except OSError:
-                rows = []
+                    owned = owned_appids()
+                    rows = [
+                        {"appid": appid, "name": name, "drops": "?"}
+                        for appid, name in sorted(installed_games().items(), key=lambda r: r[1].lower())
+                        if appid in owned
+                    ]
+                except OSError:
+                    rows = []
         self.app.call_from_thread(self._show_drops, rows, note)
 
     def _show_drops(self, rows: list[dict], note: str = ""):
