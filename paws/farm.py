@@ -1,12 +1,15 @@
-"""card farming: idle the games that still have card drops, one at a time.
+"""card farming, the SLSsteam way.
 
-steam hands out card drops while a game is "running". farm_idle keeps a libsteam_api process
-alive with the game's appid, which is what the client counts as playing - no game files, no
-window. this module decides which game is next and remembers where it was.
+the idling is SLSsteam's: its `IdleStatus` config key is injected as the played game, which is
+what makes steam hand out card drops. the cardfarm.lua plugin applies it (writes IdleStatus, asks
+SLSsteam to reload), and paws only says which game and for how long, then reads back what the
+plugin reports. the plugin also drops the idle when paws stops heartbeating the request, so
+closing paws ends the farm even without a stop.
 
-which games still have drops comes from your public badge page, the same page idle tools read.
-it needs your steam id (steam's loginusers.vdf knows it) and a public profile. drops are only a
-hint: `farm run <appid>` works without the network at all.
+files in SLSsteam's cache, shared with the plugin:
+    farm-now.txt     appid<TAB>minutes<TAB>heartbeat   paws writes, empty = stop
+    farm-status.txt  appid / applied / updated         the plugin writes
+    farm-games.txt   appid<TAB>name                    the plugin writes (owned AND in library)
 """
 
 from __future__ import annotations
@@ -15,8 +18,6 @@ import html
 import json
 import os
 import re
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -26,6 +27,7 @@ from .paths import paws_home
 STATE = paws_home() / "farm.json"
 STOP = paws_home() / "farm.stop"
 BADGES = "https://steamcommunity.com/profiles/{}/badges/"
+HEARTBEAT = 15.0  # seconds between request refreshes. the plugin drops it after two minutes without one
 _STOP = threading.Event()
 
 _ROW = re.compile(r'(?=<div[^>]+class="badge_row)')
@@ -84,6 +86,14 @@ def drops(steam_id: str | None = None) -> list[dict]:
     return parse_badges(text)
 
 
+# ---- the plugin's files -----------------------------------------------------------------------
+def cache_dir() -> Path | None:
+    from .sls.tickets import cache_dir as sls_cache
+
+    found = sls_cache()
+    return Path(found) if found else None
+
+
 def plugin_games() -> list[dict] | None:
     """the owned-and-in-library list cardfarm.lua wrote, or None when the plugin isn't installed.
 
@@ -91,13 +101,11 @@ def plugin_games() -> list[dict] | None:
     the exact set that can be farmed - better than the badge page, which only knows about card
     drops and needs a public profile
     """
-    from .sls.tickets import cache_dir
-
     directory = cache_dir()
     if directory is None:
         return None
     try:
-        lines = (Path(directory) / "farm-games.txt").read_text(errors="replace").splitlines()
+        lines = (directory / "farm-games.txt").read_text(errors="replace").splitlines()
     except OSError:
         return None
     rows = []
@@ -108,6 +116,36 @@ def plugin_games() -> list[dict] | None:
         if appid.strip().isdigit():
             rows.append({"appid": appid.strip(), "name": name.strip(), "drops": "?"})
     return rows
+
+
+def request(appid: str | int | None = None, minutes: float = 30.0) -> Path:
+    """ask cardfarm.lua to idle this game (None = stop). it writes IdleStatus and reloads SLSsteam"""
+    directory = cache_dir()
+    if directory is None:
+        raise ValueError("no SLSsteam cache folder to talk to the plugin through - is SLSsteam set up?")
+    target = directory / "farm-now.txt"
+    if appid in (None, "", 0, "0"):
+        target.write_text("")
+    else:
+        target.write_text(f"{appid}\t{minutes:g}\t{int(time.time())}\n")
+    return target
+
+
+def plugin_status() -> dict:
+    """what the plugin last reported: {"appid", "applied", "updated"}"""
+    out = {"appid": None, "applied": None, "updated": None}
+    directory = cache_dir()
+    if directory is None:
+        return out
+    try:
+        text = (directory / "farm-status.txt").read_text(errors="replace")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        key, _, value = line.partition("\t")
+        if key in out and value.strip().isdigit():
+            out[key] = int(value.strip())
+    return out
 
 
 # ---- state ------------------------------------------------------------------------------------
@@ -141,10 +179,14 @@ def start(queue: list[dict], minutes: float = 30) -> dict:
 
 
 def stop() -> dict:
-    """ask a running farm to stop (it checks between seconds) and remember why"""
+    """ask a running farm to stop, and stop the idle right away when the plugin can be reached"""
     _STOP.set()
     STOP.parent.mkdir(parents=True, exist_ok=True)
     STOP.write_text(str(time.time()))
+    try:
+        request(None)
+    except (OSError, ValueError):
+        pass
     state = load_state()
     state["running"] = False
     return save_state(state)
@@ -154,30 +196,8 @@ def stopped() -> bool:
     return _STOP.is_set() or STOP.exists()
 
 
-def idle(appid: str, minutes: float) -> int:
-    """run one game's idle helper for `minutes` (or until stop). the return code is the helper's"""
-    env = {**os.environ, "SteamAppId": str(appid), "SteamGameId": str(appid)}
-    env.pop("LD_AUDIT", None)
-    argv = [sys.executable, "-m", "paws.farm_idle", str(appid), str(minutes)]
-    try:
-        proc = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    except OSError as error:
-        print(f"couldn't start the idle helper: {error}", file=sys.stderr)
-        return 1
-    end = time.time() + max(0.0, minutes) * 60
-    while proc.poll() is None and time.time() < end and not stopped():
-        time.sleep(1)
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    return proc.returncode or 0
-
-
 def run(queue: list[dict], minutes: float = 30, cycles: int = 1, say=print) -> dict:
-    """farm each game in turn. blocks until done or stopped. returns the last state"""
+    """ask the plugin to idle each game in turn. blocks until done or stopped."""
     state = start(queue, minutes)
     try:
         for cycle in range(max(1, cycles)):
@@ -187,13 +207,19 @@ def run(queue: list[dict], minutes: float = 30, cycles: int = 1, say=print) -> d
                 state.update(index=index, current=game, since=time.time())
                 save_state(state)
                 say(f"[{index + 1}/{len(state['queue'])}] idling {game['appid']} {game['name']} for {minutes:g} min")
-                code = idle(game["appid"], minutes)
-                if code not in (0, -15):
-                    say(f"  {game['appid']} stopped early ({code}) - is steam running and logged in?")
+                end = time.time() + minutes * 60
+                while time.time() < end and not stopped():
+                    request(game["appid"], minutes)  # the heartbeat: no paws, no idle
+                    time.sleep(HEARTBEAT)
+                request(None)
             if stopped() or cycles <= 1:
                 break
             say(f"cycle {cycle + 1}/{cycles} done")
     finally:
+        try:
+            request(None)
+        except (OSError, ValueError):
+            pass
         state["running"] = False
         state["current"] = None
         save_state(state)

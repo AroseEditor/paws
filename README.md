@@ -6,7 +6,7 @@
 <p align="center">
   <img src="assets/image.png" alt="paws app preview" width="800" align="middle">
 </p>
-<p align="center"><b>v5.19.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
+<p align="center"><b>v5.20.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
 
 
 
@@ -388,8 +388,9 @@ all of those take `--dry-run` to show what would change without changing it.
 
     paws cloud              steam cloud redirects (set / remove / clear / paths)
     paws farm list          games with card drops left (public badge page)
-                            with the cardfarm plugin (paws plugins install cardfarm) the exact
-                            library-and-owned list comes first; without it the Card Farmer menu hides
+                            the cardfarm plugin (paws plugins install cardfarm) writes the exact
+                            library-and-owned list and does the idling through SLSsteam's IdleStatus;
+                            paws only picks the game and shows the progress. no plugin, no menu
     paws farm run --all     idle them one by one, --minutes N each, --cycles N rounds
     paws farm status        what's being farmed; `paws farm stop` ends it
     paws uninstall          remove paws (--purge also takes its config, --dry-run shows it)

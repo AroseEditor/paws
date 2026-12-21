@@ -171,7 +171,7 @@ class FarmScreen(Screen):
             self._say("[#ffd75f]refresh the list first[/]")
             return
         self._farm([{"appid": r["appid"], "name": r["name"]} for r in chosen], self._minutes())
-        self.app.push_screen(FarmProgress())
+        self.app.push_screen(FarmProgress(self._rows))
 
     @work(thread=True, exclusive=True, group="farm-run")
     def _farm(self, queue: list[dict], minutes: float):
@@ -187,9 +187,16 @@ class FarmScreen(Screen):
 
 
 class FarmProgress(ModalScreen[None]):
-    """the popup while a farm runs: current game, a bar for its minutes, and stop"""
+    """the popup while a farm runs: the idle status the plugin applied, the card %, and stop"""
 
     BINDINGS = [Binding("escape", "close", "close")]
+
+    def __init__(self, rows=None, **kwargs):
+        super().__init__(**kwargs)
+        self._drops = {str(r["appid"]): r["drops"] for r in (rows or []) if isinstance(r.get("drops"), int)}
+        self._started: dict[str, int] = {}
+        self._last_refresh = 0.0
+        self._stopped = False
 
     def compose(self) -> ComposeResult:
         with Container(id="modal-info"):
@@ -198,7 +205,7 @@ class FarmProgress(ModalScreen[None]):
             yield ProgressBar(total=100, show_eta=False, id="fp-bar")
             with Horizontal(id="mn-buttons"):
                 yield Button("Stop", id="fp-stop", variant="error")
-                yield Button("Close", id="fp-close", variant="primary")
+                yield Button("Hide", id="fp-close", variant="primary")
 
     def on_mount(self):
         self._tick()
@@ -208,22 +215,56 @@ class FarmProgress(ModalScreen[None]):
         state = farm.load_state()
         text = self.query_one("#fp-text", Static)
         bar = self.query_one("#fp-bar", ProgressBar)
+        status = farm.plugin_status()
         if not state.get("running"):
             text.update("[#9db0e0]not farming any more[/]")
             bar.progress = 100
             return
         current = state.get("current") or {}
+        appid = str(current.get("appid") or "")
         minutes = float(state.get("minutes") or 0) or 1
         elapsed = (time.time() - float(state.get("since") or time.time())) / 60
-        bar.progress = min(100.0, elapsed / minutes * 100)
+        pct = min(100.0, elapsed / minutes * 100)
+        applied = status.get("applied")
+        idle = "[#9db0e0]idle off[/]" if not applied else f"SLSsteam idling [b]{applied}[/b]"
+        if applied and appid and str(applied) != appid:
+            idle += " [#ffd75f](plugin catching up)[/]"
+        started = self._started.setdefault(appid, self._drops.get(appid)) if appid else None
+        left = self._drops.get(appid) if started else None
+        if started and left is not None:
+            pct = max(0.0, min(100.0, (started - left) / started * 100))
+            cards = f"cards: [#5ff0a0]{started - left}/{started} ({pct:.0f}%)[/]"
+            if pct >= 100 and not self._stopped:
+                self._stopped = True
+                farm.stop()  # nothing left to drop for it
+        else:
+            cards = f"[#9db0e0]{pct:.0f}% of this game's minutes[/]"
+        bar.progress = pct
         text.update(
             f"[b]{current.get('appid', '?')}[/b] {current.get('name', '')}\n"
-            f"[#9db0e0]{elapsed:.1f} / {minutes:g} min · {int(state.get('index', 0)) + 1}/"
-            f"{len(state.get('queue') or [])} in the list[/]"
+            f"{idle}\n{cards}\n"
+            f"[#9db0e0]{int(state.get('index', 0)) + 1}/{len(state.get('queue') or [])} in the list[/]"
         )
+        if time.time() - self._last_refresh > 60:
+            self._last_refresh = time.time()
+            self._refresh_cards()
+
+    @work(thread=True, exclusive=True, group="farm-cards")
+    def _refresh_cards(self):
+        try:
+            rows = farm.drops()
+        except (ValueError, OSError):
+            return
+        fresh = {str(r["appid"]): r["drops"] for r in rows}
+        self.app.call_from_thread(self._got_cards, fresh)
+
+    def _got_cards(self, fresh: dict):
+        for appid in list(self._started):
+            self._drops[appid] = fresh.get(appid, 0)  # not on the page any more = no drops left
 
     @on(Button.Pressed, "#fp-stop")
     def _stop(self):
+        self._stopped = True
         farm.stop()
         self._tick()
 

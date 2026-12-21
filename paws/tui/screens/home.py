@@ -420,4 +420,10 @@ class HomeScreen(Screen):
         self._render_status()
 
     def action_quit_app(self):
+        try:  # stop a farm this paws started: the plugin drops the idle when the request goes empty
+            from ... import farm
+
+            farm.request(None)
+        except Exception:
+            pass  # no plugin / no cache: the heartbeat running out does it anyway
         self.app.exit()
