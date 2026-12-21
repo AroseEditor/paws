@@ -16,6 +16,7 @@ class Feature:
     riced_only: bool = False
     needs_sls: bool = False
     needs_steam: bool = False
+    needs_plugin: str = ""  # a SLSsteam plugin that has to be on for this menu to mean anything
 
 
 FEATURES: tuple[Feature, ...] = (
@@ -147,6 +148,7 @@ FEATURES: tuple[Feature, ...] = (
         "screens.farm",
         "FarmScreen",
         needs_steam=True,
+        needs_plugin="cardfarm",
     ),
     Feature(
         "alias",

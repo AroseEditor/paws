@@ -131,8 +131,27 @@ def steam_present():
     return _steam[1]
 
 
+_BY_KEY = {f.key: f for f in _FEATURES}
+
+
+def plugin_present(name: str) -> bool:
+    """is that SLSsteam plugin installed and switched on? a menu a plugin powers hides without it"""
+    if os.environ.get("PAWS_SHOW_ALL"):
+        return True
+    try:
+        from .sls import plugins
+
+        found = plugins.find(name)
+        return bool(found and found.enabled)
+    except Exception:
+        return False
+
+
 def hidden_for_now(feature: str) -> bool:
     """not something you switched off: this machine is missing what the menu works on"""
+    need = _BY_KEY.get(feature)
+    if need is not None and need.needs_plugin and not plugin_present(need.needs_plugin):
+        return True
     return (feature in NEEDS_STEAM and not steam_present()) or (feature in NEEDS_SLS and not sls_present())
 
 
