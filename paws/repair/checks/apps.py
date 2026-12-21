@@ -229,10 +229,13 @@ def check_downloads_blocked(config_path: Path) -> list[Problem]:
 def check_private_layout(config_path: Path) -> list[Problem]:
     """a private build's download rows on a build that only reads the public layout (a windows port or the
     public SLSsteam): the games sit in AdditionalPackageApps, which is never read, so they never show up"""
-    from ...games.download import packages_supported, reads
+    from ...games.download import known_build, packages_supported, reads
+    from ...sls.build import is_port
 
     if packages_supported() or reads("AdditionalPackageApps"):
         return []
+    if not known_build() and not is_port():
+        return []  # nothing installed: don't guess which layout they'll run
     text = safe_read(config_path)
     if text is None:
         return []

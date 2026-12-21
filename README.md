@@ -6,7 +6,7 @@
 <p align="center">
   <img src="assets/image.png" alt="paws app preview" width="800" align="middle">
 </p>
-<p align="center"><b>v5.20.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
+<p align="center"><b>v5.21.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
 
 
 
@@ -57,6 +57,20 @@ paws only edits the lines it needs to. ur comments, ur order and every value u d
 - **shell alias, ascii art gallery, colour blind modes and 4 mini games** (tetris, snake, brick breaker, 2048; riced only)
 - **tells u when things finish**
 - **updates itself** when u open it (git, fast-forward only, skips if ur offline)
+
+## for other tools (build your own gui on top)
+
+every screen has a plain command behind it, and none of them open the menu, a popup or any ui:
+
+    paws config list|get|set|rows|add-row|remove-row   SLSsteam's config.yaml, no editor
+    paws library [--installed|--owned]                 installed games and owned appids
+    paws quick receive CODE | send APPID | show APPID  the Quick activation screen
+    paws tickets ...   paws cloud ...   paws farm ...   paws plugins ...   paws sls ...
+    paws steam ...     paws doctor ...  paws backups ...  paws settings ...
+
+most take `--json`, and `paws commands --json` prints every command and option as data. the
+`menu` command (or `-w`) is the only one that draws anything, so a custom gui can shell out to
+paws and read json back.
 
 ## works with
 

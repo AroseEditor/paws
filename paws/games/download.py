@@ -139,6 +139,10 @@ def demote_private_apps(config_path=None) -> list[str]:
 
     if packages_supported() or reads("AdditionalPackageApps"):
         return []
+    from ..sls.build import is_port
+
+    if not known_build() and not is_port():
+        return []  # nothing installed yet: don't guess which layout they'll run
     path = config_path or config.find_config()
     if path is None:
         return []
