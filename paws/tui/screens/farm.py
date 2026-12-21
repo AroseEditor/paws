@@ -5,55 +5,58 @@ import time
 from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
-from textual.screen import Screen
-from textual.widgets import Button, DataTable, Input, Static
+from textual.containers import Container, Horizontal, Vertical
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Button, DataTable, Input, Label, ProgressBar, Static
 
 from ... import farm
+from ..widgets import hires
 from ..widgets.footer import FooterHelp
 from ..widgets.header import AppHeader
+
+HEADER = "https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg"
 
 
 class FarmScreen(Screen):
     DEFAULT_CLASSES = "page"
-    BINDINGS = [Binding("escape", "pop", "back"), Binding("backspace", "pop", "back", show=False)]
+    BINDINGS = [
+        Binding("escape", "pop", "back"),
+        Binding("backspace", "pop", "back", show=False),
+        Binding("space", "toggle_pick", "pick"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield AppHeader("Card Farmer", id="hdr")
-        yield Static("", id="farm-status", classes="panel")
-        yield DataTable(id="farm-table", cursor_type="row", zebra_stripes=True)
+        with Horizontal(id="farm-split"):
+            yield DataTable(id="farm-table", cursor_type="row", zebra_stripes=True)
+            with Vertical(id="farm-detail", classes="panel"):
+                yield Static("", id="farm-info", markup=True)
+                if hires.available():
+                    self._img = hires.picture(None, id="farm-img")
+                    self._img.styles.width = 34
+                    self._img.styles.height = "auto"
+                    yield self._img
+                else:
+                    self._img = None
+                    yield Static("", id="farm-img")
         with Horizontal(id="farm-actions"):
             yield Input(value="30", placeholder="minutes per game", id="in-farm-minutes")
             yield Button("Refresh drops", id="b-farm-refresh")
-            yield Button("Farm all", id="b-farm-all", variant="primary")
-            yield Button("Farm selected", id="b-farm-one")
+            yield Button("Start farming", id="b-farm-start", variant="primary")
             yield Button("Stop", id="b-farm-stop", variant="error")
         yield Static("", id="farm-out", classes="panel")
-        yield FooterHelp("drops come from your public badge page · idling uses steam's own api · esc back")
+        yield FooterHelp("space picks a game · start farms the picked ones (or all) · esc back")
 
     def on_mount(self):
         table = self.query_one("#farm-table", DataTable)
-        table.add_columns("appid", "drops", "game")
+        table.add_columns("pick", "appid", "drops", "game")
         self._rows: list[dict] = []
-        self._say("[#9db0e0]refresh to read your badge page, then farm all or one[/]")
-        self._show_status()
-        self.set_interval(2.0, self._show_status)
+        self._picked: set[str] = set()
+        self._pending_url = ""
+        self._say("[#9db0e0]refresh to read your badge page[/]")
 
     def _say(self, text: str):
         self.query_one("#farm-out", Static).update(text)
-
-    def _show_status(self):
-        state = farm.load_state()
-        box = self.query_one("#farm-status", Static)
-        if not state.get("running"):
-            box.update("[#9db0e0]not farming[/]")
-            return
-        current = state.get("current") or {}
-        left = max(0.0, float(state.get("minutes", 0)) - (time.time() - float(state.get("since") or time.time())) / 60)
-        box.update(
-            f"[#5ff0a0]farming[/] [b]{current.get('appid', '?')}[/b] {current.get('name', '')} · "
-            f"{left:.0f} min left · {int(state.get('index', 0)) + 1}/{len(state.get('queue') or [])}"
-        )
 
     def _minutes(self) -> float:
         try:
@@ -61,55 +64,109 @@ class FarmScreen(Screen):
         except ValueError:
             return 30.0
 
+    # ---- the list ------------------------------------------------------------------------------
     @work(thread=True, exclusive=True, group="farm-drops")
     def _load_drops(self):
         try:
             rows = farm.drops()
+            note = ""
         except (ValueError, OSError) as error:
-            self.app.call_from_thread(self._say, f"[#ff7a8a]{error}[/]")
-            return
-        self.app.call_from_thread(self._show_drops, rows)
+            rows, note = [], f"[#ff7a8a]{error}[/]"
+        if not rows and not note:
+            note = "[#9db0e0]badge page had nothing - showing your library, drops unknown[/]"
+            try:
+                from ...steam.library import installed_games, owned_appids
 
-    def _show_drops(self, rows: list[dict]):
+                owned = owned_appids()
+                rows = [
+                    {"appid": appid, "name": name, "drops": "?"}
+                    for appid, name in sorted(installed_games().items(), key=lambda r: r[1].lower())
+                    if appid in owned
+                ]
+            except OSError:
+                rows = []
+        self.app.call_from_thread(self._show_drops, rows, note)
+
+    def _show_drops(self, rows: list[dict], note: str = ""):
         table = self.query_one("#farm-table", DataTable)
         table.clear()
         self._rows = rows
+        self._picked = {r["appid"] for r in rows if r["appid"] in self._picked}
         for row in rows:
-            table.add_row(row["appid"], str(row["drops"]), row["name"])
-        self._say(f"{len(rows)} game(s) with drops left" if rows else "no card drops left (or the profile isn't public)")
-
-    @work(thread=True, exclusive=True, group="farm-run")
-    def _farm(self, queue: list[dict], minutes: float):
-        farm.run(queue, minutes=minutes, say=lambda text: self.app.call_from_thread(self._say, text))
-        self.app.call_from_thread(self._show_status)
+            table.add_row("✓" if row["appid"] in self._picked else "", row["appid"], str(row["drops"]), row["name"])
+        if rows:
+            table.focus()
+            table.move_cursor(row=0)
+        self._say(note or (f"{len(rows)} game(s) - space picks, start farms them" if rows else "nothing to farm"))
 
     @on(Button.Pressed, "#b-farm-refresh")
     def _refresh(self):
         self._say("[#9db0e0]reading your badge page...[/]")
         self._load_drops()
 
-    @on(Button.Pressed, "#b-farm-all")
-    def _farm_all(self):
-        if farm.load_state().get("running"):
-            self._say("[#ffd75f]already farming - stop it first[/]")
-            return
-        if not self._rows:
-            self._say("[#ffd75f]refresh first: there's no list yet[/]")
-            return
-        self._farm([{"appid": r["appid"], "name": r["name"]} for r in self._rows], self._minutes())
+    @on(DataTable.RowHighlighted, "#farm-table")
+    def _row_moved(self, ev: DataTable.RowHighlighted):
+        self._show_row(ev.cursor_row)
 
-    @on(Button.Pressed, "#b-farm-one")
-    def _farm_one(self):
-        if farm.load_state().get("running"):
-            self._say("[#ffd75f]already farming - stop it first[/]")
+    def _show_row(self, row: int | None):
+        if row is None or row >= len(self._rows):
             return
+        found = self._rows[row]
+        self.query_one("#farm-info", Static).update(
+            f"[b]{found['name'] or found['appid']}[/b]\n"
+            f"[#9db0e0]appid {found['appid']} · {found['drops']} drop(s) left[/]\n"
+            f"[#9db0e0]{'picked' if found['appid'] in self._picked else 'space picks it'}[/]"
+        )
+        self._show_image(HEADER.format(appid=found["appid"]))
+
+    def _show_image(self, url: str):
+        from .. import imgpreview
+
+        if self._img is None:
+            self.query_one("#farm-img", Static).update(imgpreview.cached_build(url, 34) or "")
+            return
+        self._pending_url = url
+        self.call_after_refresh(self._apply_image, url)
+
+    def _apply_image(self, url: str):
+        from .. import imgpreview
+
+        if url != self._pending_url:
+            return  # a newer selection went by while this was waiting
+        path = imgpreview.cached_path(url)
+        if path is not None:
+            self._img.image = path
+
+    def action_toggle_pick(self):
         table = self.query_one("#farm-table", DataTable)
         row = table.cursor_row
         if row is None or row >= len(self._rows):
-            self._say("[#ffd75f]pick a game in the list first[/]")
             return
-        found = self._rows[row]
-        self._farm([{"appid": found["appid"], "name": found["name"]}], self._minutes())
+        appid = self._rows[row]["appid"]
+        if appid in self._picked:
+            self._picked.discard(appid)
+        else:
+            self._picked.add(appid)
+        table.update_cell_at((row, 0), "✓" if appid in self._picked else "")
+        self._show_row(row)
+
+    # ---- farming -------------------------------------------------------------------------------
+    @on(Button.Pressed, "#b-farm-start")
+    def _start(self):
+        if farm.load_state().get("running"):
+            self._say("[#ffd75f]already farming - stop it first[/]")
+            return
+        picked = [r for r in self._rows if r["appid"] in self._picked]
+        chosen = picked or self._rows
+        if not chosen:
+            self._say("[#ffd75f]refresh the list first[/]")
+            return
+        self._farm([{"appid": r["appid"], "name": r["name"]} for r in chosen], self._minutes())
+        self.app.push_screen(FarmProgress())
+
+    @work(thread=True, exclusive=True, group="farm-run")
+    def _farm(self, queue: list[dict], minutes: float):
+        farm.run(queue, minutes=minutes, say=lambda text: self.app.call_from_thread(self._say, text))
 
     @on(Button.Pressed, "#b-farm-stop")
     def _stop(self):
@@ -118,3 +175,49 @@ class FarmScreen(Screen):
 
     def action_pop(self):
         self.app.pop_screen()
+
+
+class FarmProgress(ModalScreen[None]):
+    """the popup while a farm runs: current game, a bar for its minutes, and stop"""
+
+    BINDINGS = [Binding("escape", "close", "close")]
+
+    def compose(self) -> ComposeResult:
+        with Container(id="modal-info"):
+            yield Label("[b]Farming cards[/b]", id="mn-title")
+            yield Static("", id="fp-text", markup=True)
+            yield ProgressBar(total=100, show_eta=False, id="fp-bar")
+            with Horizontal(id="mn-buttons"):
+                yield Button("Stop", id="fp-stop", variant="error")
+                yield Button("Close", id="fp-close", variant="primary")
+
+    def on_mount(self):
+        self._tick()
+        self.set_interval(1.0, self._tick)
+
+    def _tick(self):
+        state = farm.load_state()
+        text = self.query_one("#fp-text", Static)
+        bar = self.query_one("#fp-bar", ProgressBar)
+        if not state.get("running"):
+            text.update("[#9db0e0]not farming any more[/]")
+            bar.progress = 100
+            return
+        current = state.get("current") or {}
+        minutes = float(state.get("minutes") or 0) or 1
+        elapsed = (time.time() - float(state.get("since") or time.time())) / 60
+        bar.progress = min(100.0, elapsed / minutes * 100)
+        text.update(
+            f"[b]{current.get('appid', '?')}[/b] {current.get('name', '')}\n"
+            f"[#9db0e0]{elapsed:.1f} / {minutes:g} min · {int(state.get('index', 0)) + 1}/"
+            f"{len(state.get('queue') or [])} in the list[/]"
+        )
+
+    @on(Button.Pressed, "#fp-stop")
+    def _stop(self):
+        farm.stop()
+        self._tick()
+
+    @on(Button.Pressed, "#fp-close")
+    def action_close(self):
+        self.dismiss(None)
