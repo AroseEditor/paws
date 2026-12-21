@@ -53,7 +53,8 @@ class FarmScreen(Screen):
         self._rows: list[dict] = []
         self._picked: set[str] = set()
         self._pending_url = ""
-        self._say("[#9db0e0]refresh to read your badge page[/]")
+        self._say("[#9db0e0]reading your badge page...[/]")
+        self._load_drops()  # filled on open: an empty scroll with nothing in it is not a list
 
     def _say(self, text: str):
         self.query_one("#farm-out", Static).update(text)
@@ -97,6 +98,7 @@ class FarmScreen(Screen):
         if rows:
             table.focus()
             table.move_cursor(row=0)
+            self._show_row(0)
         self._say(note or (f"{len(rows)} game(s) - space picks, start farms them" if rows else "nothing to farm"))
 
     @on(Button.Pressed, "#b-farm-refresh")
