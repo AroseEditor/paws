@@ -89,6 +89,16 @@ FEATURES: tuple[Feature, ...] = (
         needs_sls=True,
     ),
     Feature(
+        "cloud",
+        "Steam Cloud",
+        "Redirect a game's cloud saves to another app's folder",
+        "box",
+        "redirect cloud",
+        "screens.cloud",
+        "CloudScreen",
+        needs_sls=True,
+    ),
+    Feature(
         "tinker",
         "Steam Tinker",
         "Steam client: 32 / 64 bit, stable / beta, hold updates, roll back",
@@ -127,6 +137,16 @@ FEATURES: tuple[Feature, ...] = (
         "arcade",
         "GamesScreen",
         riced_only=True,
+    ),
+    Feature(
+        "farm",
+        "Card Farmer",
+        "Idle the games that still have trading card drops",
+        "games",
+        "farm cards",
+        "screens.farm",
+        "FarmScreen",
+        needs_steam=True,
     ),
     Feature(
         "alias",

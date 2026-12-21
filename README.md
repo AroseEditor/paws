@@ -6,7 +6,7 @@
 <p align="center">
   <img src="assets/image.png" alt="paws app preview" width="800" align="middle">
 </p>
-<p align="center"><b>v5.14.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
+<p align="center"><b>v5.15.127</b> - public release version numbers: the last number (X.Y.<b>Z</b>) is only ever bumped for art/asset-only updates (new banners, ascii art), never for a code change.</p>
 
 
 
@@ -383,6 +383,14 @@ all of those take `--dry-run` to show what would change without changing it.
     paws tickets pack 480   pack both tickets into one paws1e string (unpack puts it back)
     paws tickets import FILE --appid 480   save a ticket from steam-ticket-generator / configs.user.ini / SLS yaml
     paws tickets ini 480    configs.user.ini (GBE style) on the clipboard; --zip writes a cache zip instead
+
+**cloud, farming, the app itself**
+
+    paws cloud              steam cloud redirects (set / remove / clear / paths)
+    paws farm list          games with card drops left (public badge page)
+    paws farm run --all     idle them one by one, --minutes N each, --cycles N rounds
+    paws farm status        what's being farmed; `paws farm stop` ends it
+    paws uninstall          remove paws (--purge also takes its config, --dry-run shows it)
 
 **SLSsteam, plugins, paws itself**
 

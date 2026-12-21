@@ -131,6 +131,29 @@ def mark_denuvo(appid: str, tickets: list[Ticket]) -> bool:
         return add_map_list_item("DenuvoGames", {"steamid": enc.steam_id, "appid": appid, "name": name})[0]
 
 
+def mark_activated(appid: str, tickets: list[Ticket]) -> list[str]:
+    """what the activating user's own config needs for the game to work for them.
+
+    DenuvoGames: the encrypted ticket only unlocks on the account it was made for.
+    FakeOffline: with a ticket not from valve, the client's ownership check is what pops "no
+    internet connection" on these apps, so they're listed to look offline for them.
+    returns the sections it changed, for the screen to say so.
+    """
+    from ..config.entries import add_entry, render_item
+    from ..config.io import batch
+
+    changed = []
+    if mark_denuvo(appid, tickets):
+        changed.append("DenuvoGames")
+    if any(t.encrypted for t in tickets):
+        name = installed_games().get(str(appid)) or _config_name(appid)
+        with batch():
+            row = render_item("FakeOffline", {"id": appid, "name": name})
+            if add_entry("FakeOffline", row)[0]:
+                changed.append("FakeOffline")
+    return changed
+
+
 def not_installed(appid: str) -> bool:
     """steam answers a launch of an uninstalled game with its install window, never the game itself"""
     return bool(library_paths()) and str(appid) not in installed_games()
@@ -192,8 +215,11 @@ def activate(
         result["note"] = "the AdditionalApps row stays until that ticket lands, then run `paws fix` with steam closed"
     else:
         _unsubscribe(added[0] if added else None, result, appid)
-    if not result.get("error") and mark_denuvo(appid, result["tickets"]):
-        result["denuvo"] = True
+    if not result.get("error"):
+        changed = mark_activated(appid, result["tickets"])
+        if changed:
+            result["config_changes"] = changed
+            result["denuvo"] = "DenuvoGames" in changed
     return result
 
 

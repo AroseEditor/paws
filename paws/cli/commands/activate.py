@@ -70,6 +70,7 @@ def run(args) -> int:
                     "missing": missing,
                     "error": r["error"],
                     "denuvo": bool(r.get("denuvo")),
+                    "config_changes": r.get("config_changes") or [],
                 }
             )
         )
@@ -84,8 +85,12 @@ def run(args) -> int:
                     "if this game uses one, launch it once through SLSsteam (paws has it in the config already) "
                     "and the file will show up here"
                 )
-        if r.get("denuvo"):
-            print("note: added to DenuvoGames, so it only unlocks on the account that made the ticket")
+        if r.get("config_changes"):
+            print(f"note: config updated for this account: {', '.join(r['config_changes'])}")
+            if r.get("denuvo"):
+                print("  DenuvoGames: it only unlocks on the account that made the ticket")
+            if "FakeOffline" in r["config_changes"]:
+                print("  FakeOffline: steam looks offline for it, so the ownership check can't pop up")
         if r.get("note"):
             print(f"note: {r['note']}")
     primary = "encrypted" if args.kind != "normal" else "normal"

@@ -278,8 +278,12 @@ class ActivationScreen(Screen):
             f"made with the {r['method']} method in {took:.0f}s",
             "copied to the clipboard" if r["copied"] else "not copied (Copy on the Use tab does it)",
         ]
-        if r.get("denuvo"):
-            lines.append("added to DenuvoGames, so it only unlocks on the account that made the ticket")
+        if r.get("config_changes"):
+            lines.append("config updated for this account: " + ", ".join(r["config_changes"]))
+            if r.get("denuvo"):
+                lines.append("  DenuvoGames: it only unlocks on the account that made the ticket")
+            if "FakeOffline" in r["config_changes"]:
+                lines.append("  FakeOffline: steam looks offline for it, so the ownership check can't pop up")
         if r.get("note"):
             lines += ["", f"[#9db0e0]{r['note']}[/]"]
         want = r.get("want", "both")

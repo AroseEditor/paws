@@ -13,6 +13,8 @@ NAMES = (
     "edit",
     "sls",
     "plugins",
+    "cloud",
+    "farm",
     "steam",
     "alias",
     "desktop",
