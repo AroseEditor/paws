@@ -16,7 +16,10 @@ from .. import colorblind
 
 BG_IMAGE = DATA_DIR / "img" / "paws-bg.png"
 STRENGTH = 0.3
-SCREEN_STRENGTH = 0.12
+SCREEN_STRENGTH = 0.32  # only the block fallback reaches this: with no real picture behind the ui, the
+#                        half-block wash IS the wallpaper, so it carries the colour instead of hinting at it
+PANE_STRENGTH = 0.18  # the frosted pane behind a menu or popup: darker than the wallpaper, like the real glass
+PANE_BLUR = 2.2
 SHARPEN = 60
 SCREEN_BLUR = 1.4
 
@@ -178,6 +181,12 @@ def panel_backdrop(widget, strength: float = STRENGTH, path: Path = BG_IMAGE, bl
     return bd if bd.load() else None
 
 
+def pane_backdrop(widget) -> Backdrop | None:
+    """the frosted glass pane in half-blocks: the wallpaper, blurred and pulled toward the ui's navy.
+    what the kitty underlay cuts behind a menu or popup, for terminals that can't place real pictures"""
+    return panel_backdrop(widget, PANE_STRENGTH, blur=PANE_BLUR)
+
+
 def _clear_segment(seg):
     return Segment(seg.text, (seg.style or Style()) + _DEFAULT_BG, seg.control)
 
@@ -210,6 +219,25 @@ def glass_popup(screen) -> bool:
     return getattr(screen, "glass", True)
 
 
+def _pane_owner(screen):
+    """the frosted pane the underlay would cut behind a popup, painted in half-blocks instead: the same
+    region (the popup's box), the wallpaper blurred and tinted dark. None when there's nothing to paint"""
+    if settings.is_minimal() or not glass_popup(screen):
+        return None
+    boxes = [child.region for child in screen.children if child.region.width and child.region.height]
+    if not boxes:
+        return None
+    region = max(boxes, key=lambda r: r.width * r.height)  # the popup's own box
+    pane = getattr(screen, "backdrop", None)
+    if pane is None or getattr(pane, "region", None) != region:
+        pane = pane_backdrop(screen)
+        if pane is None:
+            return None
+        pane.region = region  # paint only inside the box, like the cut-out glass
+        screen.backdrop = pane
+    return screen
+
+
 def _owner(widget):
     from textual.screen import ModalScreen, Screen
 
@@ -226,7 +254,9 @@ def _owner(widget):
             continue
         if isinstance(w, Screen):
             if isinstance(w, ModalScreen):
-                return w if UNDERLAY and glass_popup(w) else None
+                if UNDERLAY:
+                    return w if glass_popup(w) else None
+                return _pane_owner(w)
             if UNDERLAY:
                 return w
             if not getattr(w, "_screen_backdrop_tried", False):
@@ -267,7 +297,8 @@ def install():
             base = _base_rgb(owner)
             if UNDERLAY and getattr(owner, "backdrop", None) is None:
                 return clear_plain(strips, base)
-            pr, wr = owner.region, self.region
+            pr = getattr(owner.backdrop, "region", None) or owner.region
+            wr = self.region
             return paint(
                 strips,
                 owner.backdrop,

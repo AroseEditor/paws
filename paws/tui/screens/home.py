@@ -14,7 +14,7 @@ from ...sls.find import find_sls
 from ...steam.find import find_steam
 from ..widgets.art_panel import AsciiPanel
 from ..widgets import backdrop as backdrop_module
-from ..widgets.backdrop import panel_backdrop
+from ..widgets.backdrop import pane_backdrop
 from ..widgets.footer import FooterHelp
 from ..widgets.gradient import gradient_text
 from ..widgets.header import AppHeader
@@ -43,7 +43,7 @@ class MenuPanel(Container):
 
     def on_mount(self):
         # with the real picture behind the whole screen this panel is glass over it, not its own blocky copy
-        self.backdrop = None if backdrop_module.UNDERLAY else panel_backdrop(self)
+        self.backdrop = None if backdrop_module.UNDERLAY else pane_backdrop(self)
         self._fit()
 
     def on_resize(self, event):

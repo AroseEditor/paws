@@ -76,11 +76,17 @@ def measure() -> tuple[float, float] | None:
         rows, cols, xpix, ypix = struct.unpack(
             "HHHH", fcntl.ioctl(sys.__stdout__.fileno(), termios.TIOCGWINSZ, b"\0" * 8)
         )
+        if rows and cols and xpix and ypix:
+            return xpix / cols, ypix / rows
     except Exception:
-        return None
-    if not (rows and cols and xpix and ypix):
-        return None
-    return xpix / cols, ypix / rows
+        pass
+    if sys.platform == "win32":
+        from ...windows import console
+
+        cell = console.cell_size()
+        if cell:
+            return float(cell[0]), float(cell[1])
+    return None
 
 
 def cell() -> tuple[float, float]:
