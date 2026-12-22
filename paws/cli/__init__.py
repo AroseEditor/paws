@@ -76,7 +76,13 @@ def entrypoint():
 
     if utf8.needed():
         sys.exit(_hold(utf8.rerun(sys.argv[1:])))
-    sys.exit(_hold(main()))
+    from ..windows import console
+
+    console.prepare()  # ansi on, console in utf-8 - the TUI leaves through os._exit and restores it itself
+    try:
+        sys.exit(_hold(main()))
+    finally:
+        console.restore_console()
 
 
 def _hold(code):

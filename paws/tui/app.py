@@ -534,8 +534,13 @@ def _start_again():
 
 
 def main() -> int:
+    from ..windows import console
+
     app = PawsApp()
-    app.run()
+    try:
+        app.run()
+    finally:
+        console.restore_console()  # os._exit below would skip atexit, so put the console code page back here
     if app.return_code == PawsApp.RESTART_CODE:
         _start_again()
     # the terminal is back to normal by now. leaving through python would still sit waiting on any lookup that's in

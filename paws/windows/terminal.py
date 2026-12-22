@@ -1,6 +1,10 @@
 """opening paws in its own window on windows: windows terminal when it's there, else a plain console window.
 no shell strings in between (cmd's quoting rules would eat paths with spaces), paws keeps the window open
-itself on an error via PAWS_HOLD"""
+itself on an error via PAWS_HOLD.
+
+also where paws works out which shell and terminal it was started from, so the doctor can say
+"powershell 5.1 in the old console" instead of guessing.
+"""
 
 from __future__ import annotations
 
@@ -14,13 +18,55 @@ HOLD = "PAWS_HOLD"
 
 ORDER = ("wt", "console")
 
+TERMINALS = {
+    "wt": "Windows Terminal",
+    "vscode": "the VS Code terminal",
+    "conemu": "ConEmu",
+    "console": "the windows console (conhost)",
+}
+
+SHELLS = {
+    "cmd": "cmd.exe",
+    "powershell": "Windows PowerShell 5.1",
+    "pwsh": "PowerShell 7+",
+    "bash": "bash (git bash / msys)",
+}
+
 
 def current_terminal(env: Mapping[str, str]) -> str | None:
     if env.get("WT_SESSION"):
         return "wt"
     if (env.get("TERM_PROGRAM") or "").lower() == "vscode":
         return "vscode"
-    return "console" if env.get("PROMPT") or env.get("PSModulePath") else None
+    if env.get("ConEmuANSI"):
+        return "conemu"
+    return "console" if env.get("COMSPEC") or env.get("PROMPT") is not None or env.get("PSModulePath") else None
+
+
+def describe(name: str | None) -> str:
+    return TERMINALS.get(name or "", name or "unknown")
+
+
+def shell_name(env: Mapping[str, str]) -> str:
+    """which shell started paws. powershell's version shows in PSModulePath: 7 puts a
+    ...\\PowerShell\\7\\Modules in it, 5.1 only ever says WindowsPowerShell."""
+    modules = (env.get("PSModulePath") or "").lower()
+    if modules:
+        if "\\powershell\\7\\" in modules or (
+            "\\powershell\\modules" in modules and "windowspowershell" not in modules
+        ):
+            return "pwsh"
+        return "powershell"
+    if env.get("MSYSTEM") or ((env.get("SHELL") or "").lower().endswith("bash") and env.get("TERM")):
+        return "bash"
+    if env.get("PROMPT") is not None or env.get("COMSPEC"):
+        return "cmd"
+    return ""
+
+
+def shell_label(env: Mapping[str, str]) -> str:
+    name = shell_name(env)
+    return SHELLS.get(name, name or "unknown")
 
 
 def installed(name: str, env: Mapping[str, str] | None = None) -> bool:

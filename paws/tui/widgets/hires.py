@@ -11,7 +11,20 @@ CELL = (10, 20)
 _GRAPHICS = False
 _TGP = False
 
-if sys.__stdout__ is not None and sys.__stdout__.isatty():
+def _probe_wanted() -> bool:
+    """windows: the terminal probe writes escape queries at the console to find cell size and
+    graphics support, and neither conhost nor a default windows terminal answers them - it just
+    stalls the start. block pictures need none of it, so don't probe unless asked to"""
+    if sys.__stdout__ is None or not sys.__stdout__.isatty():
+        return False
+    if sys.platform == "win32":
+        from ...windows import console
+
+        return console.graphics() == "sixel"
+    return True
+
+
+if _probe_wanted():
     try:
         logging.getLogger("textual_image").setLevel(logging.CRITICAL)
         import textual_image._terminal as _probe

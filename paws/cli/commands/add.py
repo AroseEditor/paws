@@ -1,14 +1,43 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
-from ... import games
+from ... import drop, games
 from ...manifest import load_bundle
 from ...textdrop import parse_text
 
 NAME = "add"
+
+# suffixes a dropped file can have and still be something paws knows what to do with
+PATH_SUFFIXES = (
+    ".lua",
+    ".key",
+    ".manifest",
+    ".zip",
+    ".rar",
+    ".7z",
+    ".tar",
+    ".gz",
+    ".zst",
+    ".txt",
+    ".csv",
+    ".list",
+    ".ini",
+)
+
+
+def _looks_like_path(value: str) -> bool:
+    """a file dropped on the terminal arrives as its (quoted) path in argv. a drive letter, a
+    slash or an existing file is a path; a store link or a bare app id is not"""
+    if not value or value.strip().isdigit() or re.match(r"^[a-z][a-z0-9+.-]*://", value, re.I):
+        return False
+    path = Path(value).expanduser()
+    if path.exists():
+        return True
+    return bool(re.search(r"[\\/]|^[A-Za-z]:", value)) or path.suffix.lower() in PATH_SUFFIXES
 
 
 def add_parser(subparsers, common):
@@ -17,9 +46,19 @@ def add_parser(subparsers, common):
         help="add games: appids, a list file (or - for stdin, e.g. pasted dlc page text), or a .lua/.manifest/.key/.zip",
         parents=[common],
     )
-    p.add_argument("appids", nargs="*", help="Steam AppIds (one or many)")
+    p.add_argument(
+        "appids",
+        nargs="*",
+        help="Steam AppIds (one or many), or files dropped on the terminal (.lua/.manifest/.key/.zip/...)",
+    )
     p.add_argument("--name", default="", help="name for the comment beside a single game")
-    p.add_argument("--file", type=Path, help="drop a .lua/.manifest/.key/.zip to import")
+    p.add_argument(
+        "--file",
+        nargs="+",
+        type=Path,
+        metavar="FILE",
+        help="drop one or more .lua/.manifest/.key/.zip files to import",
+    )
     p.add_argument("--list", metavar="FILE", help="a text file (or - for stdin) with ids, links or a copied dlc page")
     p.add_argument(
         "--lookup", action="store_true", help="look names up on the store for ids that have none (needs internet)"
@@ -106,19 +145,72 @@ def _missing(args) -> int:
     return 0
 
 
+def _paths(args, values: list[Path]) -> int:
+    """dropped files, handled exactly like `paws drop` - except a dropped .txt/.csv/.list,
+    which is a list of ids or a copied store page and goes through --list's parser"""
+    lists = [p for p in values if p.suffix.lower() in drop.LIST_SUFFIXES]
+    if lists:
+        if len(lists) != len(values):
+            print("paws add: a list file can't be mixed with game files in one call", file=sys.stderr)
+            return 2
+        return _bulk(args, parse_text("\n".join(read_list(str(p)) for p in lists)))
+    if args.dry_run:
+        for p in values:
+            try:
+                flat = load_bundle(p).flatten()
+            except Exception as error:  # noqa: BLE001 - one unreadable file names itself, the rest still matter
+                print(f"{p}: {error}", file=sys.stderr)
+                return 1
+            print(f"{p}: apps={flat['app_ids']} depots={sorted(flat['depots'])} manifests={flat['manifests']}")
+        return 0
+    result = drop.import_any(values)
+    print(result.title)
+    for line in result.lines:
+        if line:
+            print(f"  {line}")
+    return 0 if result.ok else 1
+
+
+def _stdin_paths(args) -> int | None:
+    """nothing given and stdin is a pipe: a dropped path can arrive there too (echo "C:\\x\\a.key" | paws add).
+    a line that isn't an existing file is read as text, the same ids a --list file would hold"""
+    if sys.stdin.isatty():
+        return None
+    text = sys.stdin.read()
+    if not text.strip():
+        return None
+    paths = [p for p in drop.paths_in(text) if p.exists()]
+    if paths:
+        return _paths(args, paths)
+    parsed = parse_text(text)
+    if parsed.items or parsed.kind == "depots":
+        return _bulk(args, parsed)
+    print("nothing in that text looked like a game id or a file", file=sys.stderr)
+    return 2
+
+
 def _run(args) -> int:
     if args.missing:
         return _missing(args)
     if args.file:
-        plan = games.plan_from_bundle(load_bundle(args.file), name=args.name)
-    elif args.list:
+        return _paths(args, list(args.file))
+    if args.list:
         return _bulk(args, parse_text(read_list(args.list)))
-    elif len(args.appids) > 1 or (args.appids and not args.appids[0].isdigit()):
-        return _bulk(args, parse_text("\n".join(args.appids)))
-    elif args.appids:
+    if args.appids:
+        paths = [Path(a) for a in args.appids if _looks_like_path(a)]
+        if paths and len(paths) != len(args.appids):
+            print("paws add: app ids and files can't be mixed in one call", file=sys.stderr)
+            return 2
+        if paths:
+            return _paths(args, paths)
+        if len(args.appids) > 1 or not args.appids[0].isdigit():
+            return _bulk(args, parse_text("\n".join(args.appids)))
         plan = games.plan_add(args.appids[0], name=args.name)
         _fill_from_store(plan)
     else:
+        from_stdin = _stdin_paths(args)
+        if from_stdin is not None:
+            return from_stdin
         print("need an appid (or --list / --file)", file=sys.stderr)
         return 2
     if args.dry_run:

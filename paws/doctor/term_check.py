@@ -3,6 +3,7 @@ from __future__ import annotations
 import locale
 import os
 import shutil
+import sys
 from collections.abc import Mapping
 
 from ..launch import current_terminal
@@ -22,8 +23,117 @@ def _session(env):
     return " / ".join(x for x in (kind or "no graphical session", desktop) if x)
 
 
+def _utf8() -> tuple[bool, str]:
+    enc = (locale.getpreferredencoding(False) or "").lower().replace("-", "")
+    utf8_mode = bool(getattr(sys.flags, "utf8_mode", False))
+    if "utf8" in enc or utf8_mode:
+        return True, "UTF-8" + (" (python utf-8 mode)" if utf8_mode and "utf8" not in enc else "")
+    return False, enc or "unknown"
+
+
+def _windows_rows(env: Mapping[str, str]) -> list:
+    from ..windows import console, terminal
+
+    out = [CheckResult(True, "Desktop", _session(env), "info")]
+    out.append(CheckResult(True, "Shell", terminal.shell_label(env), "info"))
+
+    term = terminal.current_terminal(env)
+    out.append(
+        CheckResult(True, "Terminal", f"{terminal.describe(term)} (TERM={env.get('TERM') or 'not set'})", "info")
+    )
+
+    vt = console.vt_enabled(sys.stdout) or console.vt_enabled(sys.stderr)
+    out.append(
+        CheckResult(
+            True,
+            "ANSI",
+            "escape codes on, so colours and the art draw"
+            if vt
+            else "no console attached to this output (a pipe) - ansi is turned on whenever paws runs in one",
+            "ok" if vt else "info",
+        )
+    )
+
+    depth = console.colour_depth(env)
+    out.append(
+        CheckResult(
+            depth == "24-bit",
+            "Colours",
+            {
+                "24-bit": "24-bit colour",
+                "256": "256 colours",
+                "16": "16 colours: the classic console palette, gradients will band. windows terminal renders 24-bit",
+            }[depth],
+            "ok" if depth == "24-bit" else "warn",
+        )
+    )
+
+    good, enc = _utf8()
+    out.append(
+        CheckResult(
+            good,
+            "Locale",
+            enc
+            if good
+            else f"not UTF-8 ({enc}): art and icons may show as ?. paws restarts itself in utf-8 mode on windows",
+            "ok" if good else "warn",
+        )
+    )
+
+    pages = console.codepage()
+    if pages is not None:
+        current, _input = pages
+        ok = current == console.UTF8_CODEPAGE
+        detail = f"{current}"
+        was = console.original_codepage()
+        if was and was != current:
+            detail += f" (was {was} before paws switched it)"
+        if terminal.shell_name(env) == "powershell":
+            detail += (
+                " - powershell 5.1 decodes paws' output with [Console]::OutputEncoding; if accents look wrong,"
+                " run `chcp 65001` or set it to utf-8"
+            )
+        out.append(CheckResult(ok, "Console code page", detail, "ok" if ok else "info"))
+
+    size = console.size((0, 0))
+    if size.columns:
+        comfortable = size.columns >= 80 and size.lines >= 24
+        out.append(
+            CheckResult(
+                comfortable,
+                "Window size",
+                f"{size.columns}x{size.lines}" + ("" if comfortable else ": 80x24 or bigger is comfortable"),
+                "info" if comfortable else "warn",
+            )
+        )
+
+    art = console.graphics(env)
+    out.append(
+        CheckResult(
+            True,
+            "Pictures",
+            {
+                "sixel": "sixel pictures (you said this terminal handles them)",
+                "block": "block pictures - kitty graphics don't exist on windows and sixel is off by default in"
+                " windows terminal; set PAWS_GRAPHICS=1 if yours has it on",
+                "none": "pictures off (PAWS_GRAPHICS=0)",
+            }[art],
+            "info",
+        )
+    )
+
+    if shutil.which("clip"):
+        out.append(CheckResult(True, "Clipboard", "clip.exe", "ok"))
+    else:
+        out.append(CheckResult(False, "Clipboard", "no clip.exe: copying falls back to the terminal", "warn"))
+    return out
+
+
 def term_checks(env: Mapping[str, str] | None = None) -> list:
     env = os.environ if env is None else env
+    if os.name == "nt":
+        return _windows_rows(env)
+
     out = [CheckResult(True, "Desktop", _session(env), "info")]
 
     term = current_terminal(env)
@@ -48,8 +158,8 @@ def term_checks(env: Mapping[str, str] | None = None) -> list:
             )
         )
 
-    enc = (locale.getpreferredencoding(False) or "").lower().replace("-", "")
-    if "utf8" in enc:
+    good, enc = _utf8()
+    if good:
         out.append(CheckResult(True, "Locale", "UTF-8", "ok"))
     else:
         out.append(
@@ -85,8 +195,6 @@ def term_checks(env: Mapping[str, str] | None = None) -> list:
         )
     )
 
-    if os.name == "nt":  # clip.exe ships with windows
-        return out
     wayland = (env.get("XDG_SESSION_TYPE") == "wayland") or bool(env.get("WAYLAND_DISPLAY"))
     have = [t for t in (("wl-copy",) if wayland else ("xclip", "xsel")) if shutil.which(t)]
     if not have and not (wayland and shutil.which("xclip")):

@@ -159,6 +159,9 @@ def is_plugin_file(p: Path) -> bool:
 
 
 def _token_to_path(tok):
+    tok = tok.strip()
+    if len(tok) > 1 and tok[0] == tok[-1] and tok[0] in "\"'":  # a quoted path that reached us whole
+        tok = tok[1:-1]
     if tok.startswith("file://"):  # file managers hand over percent encoded uris
         tok = unquote(urlparse(tok).path)
         if os.name == "nt" and re.match(r"/[A-Za-z]:", tok):  # file:///C:/x -> /C:/x -> C:/x
@@ -236,11 +239,13 @@ def is_bare_id(text: str) -> bool:
 
 
 def _split(line):
-    """windows terminal pastes C:\\x\\y.zip, and quotes it only when there's a space: posix shlex would eat every
-    backslash as an escape, so on windows split without escapes and take the quotes off by hand"""
+    """windows hands a dropped file over as text - quoted by cmd, single or double quoted by powershell,
+    several of them on one line - and its paths are full of backslashes posix shlex would eat as escapes"""
     if os.name != "nt":
         return shlex.split(line)
-    return [t[1:-1] if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'" else t for t in shlex.split(line, posix=False)]
+    from .windows.args import split_paths
+
+    return split_paths(line)
 
 
 def paths_in(text: str) -> list[Path]:
