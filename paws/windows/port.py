@@ -28,7 +28,7 @@ HUB_CAP_CONTENTS_API = f"https://api.github.com/repos/{HUB_CAP_REPO}/contents"
 HUB_CAP_RAW = f"https://raw.githubusercontent.com/{HUB_CAP_REPO}/main"
 # HubcapTools_Setup_<date>_<shortsha>.exe -> the short sha is the version the site quotes
 SETUP_NAME = re.compile(r"^HubcapTools_Setup_(\d{4}-\d{2}-\d{2})_([0-9a-f]{7,40})\.exe$", re.I)
-DLL_NAME = "dwmapi.dll"
+DLL_NAME = "dwrite.dll"
 CONFIG_DIRNAME = "hubcaptools"
 
 UNDER_CONSTRUCTION = (
@@ -148,11 +148,70 @@ def find(config: Path | None = None):
     return None
 
 
+def _module_loaded(pid: int, needle: str) -> bool:
+    """whether a process has a module whose file name contains needle. pure ctypes, no deps:
+    SLSsteam's windows loader injects SLSPayload.dll into steam.exe instead of using a proxy dll,
+    so the loaded module list is the only honest signal for that flavour"""
+    import ctypes
+    from ctypes import wintypes
+
+    TH32CS_SNAPMODULE = 0x00000008
+    TH32CS_SNAPMODULE32 = 0x00000010
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+    class MODULEENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("th32ModuleID", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("GlblcntUsage", wintypes.DWORD),
+            ("ProccntUsage", wintypes.DWORD),
+            ("modBaseAddr", ctypes.c_void_p),
+            ("modBaseSize", wintypes.DWORD),
+            ("hModule", ctypes.c_void_p),
+            ("szModule", wintypes.WCHAR * 256),
+            ("szExePath", wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.Module32FirstW.restype = wintypes.BOOL
+    k32.Module32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MODULEENTRY32W)]
+    k32.Module32NextW.restype = wintypes.BOOL
+    k32.Module32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MODULEENTRY32W)]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+    snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
+    if not snap or snap == INVALID_HANDLE_VALUE:
+        return False
+    try:
+        entry = MODULEENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = k32.Module32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            if needle.lower() in entry.szModule.lower():
+                return True
+            ok = k32.Module32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return False
+
+
 def injected(st=None) -> bool:
-    """whether the dll is actually in place. that is the only honest signal available - there is no
-    way yet to ask a running client what it loaded"""
+    """whether SLSsteam is actually in the running client. two windows flavours exist:
+    a proxy dll sitting next to steam.exe (HubCapTools-style), or the SLS loader having
+    injected SLSPayload.dll into the steam process (what this fork ships). the loaded
+    module list answers the second without guessing"""
     dll = proxy_dll(st)
-    return bool(dll and dll.exists())
+    if dll and dll.exists():
+        return True
+    try:
+        from ..steam.process import steam_pids
+
+        return any(_module_loaded(int(pid), "SLSPayload") for pid in steam_pids())
+    except Exception:
+        return False
 
 
 def status(st=None, check_latest: bool = False) -> dict:
