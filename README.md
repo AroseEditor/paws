@@ -263,6 +263,10 @@ pictures, shell by shell. the TUI uses the best protocol each terminal has and n
 
 the probe is one DA1 query (`ESC[c`) with a 200 ms deadline; a terminal that doesn't answer costs that once, then blocks. `PAWS_GRAPHICS` forces one (`kitty`, `iterm2`, `sixel`, `block`, `0` for off, `auto` to ask), and `PAWS_SIXEL=1/0` still works. `paws doctor` says what was decided.
 
+what the app draws, what the terminal draws. the glass on linux is paws' own: a wallpaper behind the ui and a frosted pane behind menus and popups. a terminal that can place pictures behind text (kitty graphics) gets the real thing; everywhere else, windows included, paws paints both in unicode half-blocks - a good approximation of the blur, not a real one, and a sixel terminal still gets sharp pictures where paws draws one (the header banner, the add-game and farm previews through textual-image). terminal translucency is a separate thing and only windows terminal has it: settings > appearance > acrylic / opacity (or `"opacity": 85, "useAcrylic": true` in the profile). paws can't turn that on for u, and it blurs the desktop behind the window, not the ui inside it.
+
+icons: a nerd font is used only when one is installed (`fc-list` says on linux; windows has no such check, so it starts at plain symbols). `PAWS_ICONS=nerd|plain|ascii|none` or Settings > Menu icons picks by hand; ascii is for a console that can't show unicode at all.
+
 paws tells the two apart by where their config lives, so it never has to guess which one u have.
 
 install (no admin, needs python 3.10+ from python.org or `winget install Python.Python.3.12`, and git for `paws update`):
