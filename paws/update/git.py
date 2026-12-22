@@ -12,8 +12,12 @@ class GitError(Exception):
 
 
 def _run(args, cwd, timeout=8.0):
+    from ..identity import git_safe_env
+
     env = {
         **os.environ,
+        # a checkout owned by the user is "dubious ownership" to root; under sudo paws still updates it
+        **git_safe_env(),
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_ASKPASS": "true",
         "GCM_INTERACTIVE": "never",

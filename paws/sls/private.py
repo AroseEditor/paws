@@ -72,6 +72,8 @@ def _pick(assets):
 
 
 def _clone_as_zip(link, work_dir):
+    from ..identity import git_safe_env
+
     if not shutil.which("git"):
         raise SlsError("no release to download and git isn't installed to fetch the source")
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -81,7 +83,12 @@ def _clone_as_zip(link, work_dir):
         ["git", "clone", "--depth", "1", _repo_url(link), str(checkout)],
         capture_output=True,
         text=True,
-        env={"GIT_TERMINAL_PROMPT": "0", "PATH": os.environ.get("PATH", "")},
+        env={
+            **git_safe_env(),
+            "GIT_TERMINAL_PROMPT": "0",
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", ""),
+        },
     )
     if result.returncode != 0:
         raise SlsError(f"git clone failed: {result.stderr.strip()[-200:]}")

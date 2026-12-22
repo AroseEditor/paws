@@ -5,6 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..identity import give
 from .where import find_config
 
 _pending: dict[Path, str] | None = None
@@ -56,6 +57,7 @@ def write_now(path, text):
     except OSError:
         pass
     _replace(temporary_path, target)
+    give(target)  # written as root under sudo: it's still the user's config
 
 
 def write_lf(path, text):

@@ -3,7 +3,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from .identity import adopt
 from .windows import IS_WINDOWS
+
+# under sudo, HOME and the XDG folders point at root: put them back before anything below reads them
+adopt()
+
 
 class _DynamicHome:
     def __truediv__(self, other):

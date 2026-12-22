@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..identity import give
 from ..paths import HOME, default_config_dir
 from ..windows import IS_WINDOWS
 from .find import find_sls
@@ -279,6 +280,8 @@ def save_ticket(appid: str, yaml_text: str, backup: bool = True) -> Ticket:
     if backup and dst.exists():
         backup_file(dst)
     dst.write_text(t.to_yaml())
+    give(dst)
+    give(d)
     t.path = dst
     return t
 
@@ -296,6 +299,8 @@ def make_ticket_file(appid: str, steam_id: str, payload: str, encrypted: bool, b
     if backup and dst.exists():
         backup_file(dst)
     dst.write_text(t.to_yaml())
+    give(dst)
+    give(d)
     t.path = dst
     return t
 

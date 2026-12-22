@@ -9,6 +9,7 @@ from ..sls.find import find_sls
 from ..steam.find import find_steam
 from .client_check import client_check
 from .config_check import config_checks
+from .identity_check import identity_checks
 from .repair_check import repair_checks
 from .result import CheckResult
 from .sls_check import sls_checks
@@ -28,6 +29,7 @@ class Doctor:
         groups = [
             lambda: steam_checks(steam),
             tools_checks,
+            identity_checks,
             term_checks,
             lambda: sls_checks(sls),
             lambda: client_check(steam, sls) if steam and sls else [],

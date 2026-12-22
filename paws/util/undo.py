@@ -9,6 +9,8 @@ JOURNAL = paws_home() / "undo.jsonl"
 
 
 def log(kind: str, detail: dict):
+    from ..identity import give
+
     JOURNAL.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
@@ -17,6 +19,7 @@ def log(kind: str, detail: dict):
     }
     with JOURNAL.open("a") as f:
         f.write(json.dumps(record) + "\n")
+    give(JOURNAL)
 
 
 def history(limit: int = 100) -> list[dict]:

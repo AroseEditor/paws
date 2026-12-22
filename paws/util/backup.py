@@ -4,6 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
+from ..identity import give
 from ..paths import paws_home
 
 BACKUP_ROOT = paws_home() / "backups"
@@ -37,6 +38,7 @@ def backup_file(path: Path) -> str | None:
         n += 1
         name = f"{path.name}.{stamp}-{n}"
     shutil.copy2(path, BACKUP_ROOT / name)
+    give(BACKUP_ROOT / name)
     _prune(path.name)
     return name
 
@@ -92,6 +94,7 @@ def legacy_snapshot(lines: list[str], source: Path, reason: str) -> Path | None:
             target = LEGACY_ROOT / f"{source.name}.{stamp}-{n}.yaml"
         header = f"# legacy snapshot of {source}\n# {reason}\n# put these lines back where they were to undo it\n"
         target.write_text(header + "\n".join(lines) + "\n")
+        give(target)
         return target
     except OSError:
         return None
@@ -166,6 +169,7 @@ def snapshot_good(path: Path) -> str | None:
         shutil.copy(path, good)
     else:
         good.touch()
+    give(good)
     return good.name
 
 

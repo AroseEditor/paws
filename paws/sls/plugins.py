@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config.scalars import get_scalar, set_scalar
+from ..identity import give
 from ..manifest.lua import LuaManifest
 from ..paths import default_config_dir
 from ..util.backup import backup_file
@@ -233,6 +234,8 @@ def import_plugin(source: Path, enabled: bool = False) -> Plugin:
     folder.mkdir(parents=True, exist_ok=True)
     target = _unique_path(folder, stem)
     target.write_text(text)
+    give(target)
+    give(folder)
     if _looks_like_a_manifest_lua(target):
         target.unlink()
         raise SlsError(

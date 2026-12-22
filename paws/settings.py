@@ -79,6 +79,8 @@ def load() -> dict:
 
 
 def save(data: dict):
+    from .identity import give
+
     cfg_dir().mkdir(parents=True, exist_ok=True)
     merged = {**DEFAULTS, **data}
     file_path().write_text(json.dumps(merged, indent=2) + "\n")
@@ -86,6 +88,8 @@ def save(data: dict):
         os.chmod(file_path(), 0o600)
     except OSError:
         pass
+    give(file_path())
+    give(cfg_dir())
     return merged
 
 

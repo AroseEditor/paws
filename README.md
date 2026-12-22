@@ -227,6 +227,8 @@ it makes a private python env in `~/.local/share/paws`, links `paws` into `~/.lo
 
 to remove paws again: `paws uninstall` (it keeps ur settings, SLSsteam's config and the folder u cloned; `--purge` also removes paws' own config and backups, `--dry-run` shows the list first).
 
+started as root (`sudo paws`) it still works on **your** config: it reads `SUDO_USER` and puts HOME and the XDG folders back to yours, so settings, plugins, tickets and backups stay in ur home instead of `/root` (and files it writes as root are handed back to u). a plain root login keeps root's own paths.
+
 if it says it cant make an environment, ur distro ships python without the venv module: `sudo apt install python3-venv` (debian, ubuntu, mint, pop, kali, parrot). on steamos, bazzite and other readonly systems it works as is.
 
 pick the look when u install: `./scripts/install.sh --riced` or `--minimal` (the one-liner installer takes the same flags, and both ask if u leave them out). riced is the full thing, background picture, banner, ascii art, mini games, desktop notifications. minimal is a plain terminal ui in ur own colours: no pictures, no mini games, no art, and notifications only inside the app. switch any time in Settings > Type, it applies right away. no steam yet? `paws doctor` prints the install line for ur package manager. `paws desktop` re-adds the icon and app menu entry (`--shortcut` puts one on ur desktop too, or tick it in Settings).
@@ -247,6 +249,8 @@ same paws, same menus, same commands. the only thing that changes is where stuff
 - **HubCapTools'** config: `<steamdir>\config\hubcaptools`, cache one level down
 - paws' own settings, backups and undo journal: `%AppData%\paws`
 - steam: found through the registry, so a steam on another drive is fine
+
+dropping files works in cmd, windows powershell, powershell 7 and windows terminal: a dropped file arrives as its quoted path, and several at once are fine. `paws add` and `paws drop` take them straight from the command line, or read them from stdin when they're piped in. ansi colours are turned on for the old console too (windows 10), and the console is switched to utf-8 while paws runs, so accents and the art come out right instead of `?`.
 
 paws tells the two apart by where their config lives, so it never has to guess which one u have.
 
@@ -377,7 +381,7 @@ this is the same detector `paws doctor` and the home screen use, so all three al
 **games**
 
     paws add 480            add a game (several ids at once works too, --name sets the comment)
-    paws add --file X       import a .lua / .manifest / .key / .zip
+    paws add --file X...    import one or more .lua / .manifest / .key / .zip (a dropped path works too)
     paws add --list FILE    ids, links or a copied dlc page from a file (or - for stdin)
     paws add --lookup       look names up on the store for ids that have none
     paws add --missing      add every game the config already has keys, manifests or an id for
