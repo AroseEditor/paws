@@ -61,32 +61,19 @@ def cached_build(url: str, width: int = 34) -> str | None:
 
 
 def render(path: Path, width: int = 34) -> str | None:
+    from PIL import Image
+
+    from . import blocks
+
     try:
-        from PIL import Image
-    except ImportError:
-        return None
-    try:
-        image = Image.open(path).convert("RGB")
+        image = Image.open(path)
+        image.load()
     except Exception:
         return None
-    if image.width <= 1 or image.height <= 1:
+    if image.width < 1 or image.height < 1:
         return None
-    height = max(int(round(image.height / image.width * width * 0.5)), 1)
-    image = image.resize((max(width, 1), max(height * 2, 2)), Image.Resampling.LANCZOS)
-    px = image.load()
-
-    out = []
-    for y in range(0, image.height, 2):
-        row = []
-        for x in range(image.width):
-            top = px[x, y]
-            bot = px[x, min(y + 1, image.height - 1)]
-            if top == bot:
-                row.append(f"[#{top[0]:02x}{top[1]:02x}{top[2]:02x}]▀[/]")
-            else:
-                row.append(f"[#{bot[0]:02x}{bot[1]:02x}{bot[2]:02x} on #{top[0]:02x}{top[1]:02x}{top[2]:02x}]▀[/]")
-        out.append("".join(row))
-    return "\n".join(out)
+    rows = blocks.render(image, width)
+    return "\n".join(rows) if rows else None
 
 
 def main():
