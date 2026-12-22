@@ -78,7 +78,7 @@ paws and read json back.
 - **package managers:** pacman (paru / yay for the AUR), apt, dnf, rpm-ostree, zypper, xbps, apk, emerge, and steam from flatpak or snap. paws finds ur steam, works out which package owns SLSsteam and prints the right update or remove line. it never runs those for u
 - **desktops:** hyprland, sway, gnome, kde plasma, xfce, cinnamon, mate, lxqt, budgie, cosmic, deepin, wayland or x11. `paws --window` opens the terminal ur desktop ships with (konsole, ptyxis / gnome-terminal / kgx, xfce4-terminal, qterminal, mate-terminal ...) or kitty, foot, alacritty, wezterm, ghostty and friends
 - **windows:** 🚧 under construction (see below)
-- **terminals:** anything with normal colours. kitty and ghostty also get sharp pictures and the glass background, konsole / foot / wezterm get sharp header pictures where sixel is on, the rest get blocky ones. no nerd font? plain icons
+- **terminals:** anything with normal colours. kitty and ghostty also get sharp pictures and the glass background, konsole / foot / wezterm get sharp header pictures where sixel is on, the rest get blocky ones. the picture protocol is picked per terminal: kitty graphics, then iTerm2 inline images, then sixel (a terminal that answers the probe gets it without setting anything), then unicode half-blocks. no nerd font? plain icons, and ascii ones on a console that can't show unicode at all
 
 i built and tested it by hand on arch + hyprland + kitty. every other distro and desktop is only covered by the automated tests (and the docs of those distros), i didnt poke at them myself. if something looks off run `paws doctor`, it prints the distro, desktop, terminal, colours, locale and clipboard tool it sees. so if any distro has errors please open an issue and explain it in detail, i can't test them all myself.
 
@@ -251,6 +251,17 @@ same paws, same menus, same commands. the only thing that changes is where stuff
 - steam: found through the registry, so a steam on another drive is fine
 
 dropping files works in cmd, windows powershell, powershell 7 and windows terminal: a dropped file arrives as its quoted path, and several at once are fine. `paws add` and `paws drop` take them straight from the command line, or read them from stdin when they're piped in. ansi colours are turned on for the old console too (windows 10), and the console is switched to utf-8 while paws runs, so accents and the art come out right instead of `?`.
+
+pictures, shell by shell. the TUI uses the best protocol each terminal has and never waits on one that stays quiet, so every shell starts and degrades cleanly:
+
+- **cmd.exe** (conhost) - block pictures (conhost answers the probe but doesn't claim sixel), 16 colours unless windows terminal hosts it. ansi on, code page switched to utf-8 while paws runs
+- **windows powershell 5.1** - same as cmd. it decodes paws' output with `[Console]::OutputEncoding`, so accents stay right once that's utf-8 (`chcp 65001`); paws switches the console itself
+- **powershell 7** - same path as 5.1, utf-8 by default. not installed on the machine this was written on, so it's the shared code path, not a hand test
+- **windows terminal** - 24-bit colour, and sixel pictures when the terminal answers the probe with sixel support (1.22+; this machine's 1.24 does, conhost doesn't). kitty graphics aren't something windows terminal speaks
+- **git bash / msys (mintty)** - 256 colours from `TERM`; pictures are blocks unless mintty answers the sixel probe. not installed on the machine this was written on
+- **wsl bash** - paws runs as the linux app inside WSL and takes the linux path; pictures depend on the terminal hosting it (windows terminal's sixel, kitty graphics from kitty, blocks otherwise)
+
+the probe is one DA1 query (`ESC[c`) with a 200 ms deadline; a terminal that doesn't answer costs that once, then blocks. `PAWS_GRAPHICS` forces one (`kitty`, `iterm2`, `sixel`, `block`, `0` for off, `auto` to ask), and `PAWS_SIXEL=1/0` still works. `paws doctor` says what was decided.
 
 paws tells the two apart by where their config lives, so it never has to guess which one u have.
 

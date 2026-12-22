@@ -4,12 +4,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 from ...paths import DATA_DIR as _DATA_DIR
 
 DATA_DIR = _DATA_DIR
 
-ICONS = json.loads((DATA_DIR / "icons.json").read_text())["icons"]
+ICONS = json.loads((DATA_DIR / "icons.json").read_text(encoding="utf-8"))["icons"]
 
 PLAIN = {
     "home": "⌂",
@@ -35,6 +36,33 @@ PLAIN = {
     "tinker": "⚙",
 }
 
+# even the plain set is unicode: a console that can't encode it gets letters nobody has to have a font for
+ASCII = {
+    "home": "H",
+    "status": "@",
+    "install": "v",
+    "add": "+",
+    "remove": "-",
+    "activation": "*",
+    "keys": "*",
+    "sections": "=",
+    "restore": "~",
+    "alias": "$",
+    "quit": "x",
+    "go": ">",
+    "back": "<",
+    "box": "#",
+    "art": "#",
+    "settings": "=",
+    "nsfw": "!",
+    "terminal": ">",
+    "banner": "#",
+    "games": "o",
+    "tinker": "@",
+}
+
+MODES = ("nerd", "plain", "ascii", "none")
+
 _MODE: str | None = None
 _SAMPLE = ("f011", "e69b", "eb6b")
 
@@ -53,6 +81,17 @@ def _fonts_have_nerd_glyphs():
     except (OSError, subprocess.SubprocessError):
         return False
     return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def _symbols_ok() -> bool:
+    """whether this output can carry the plain set's unicode at all. font coverage can't be asked,
+    but an encoding that can't even represent the characters is a certain no"""
+    encoding = getattr(sys.stdout, "encoding", None) or ""
+    try:
+        "".join(PLAIN.values()).encode(encoding or "ascii")
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
 
 
 def reset():
@@ -75,8 +114,8 @@ def mode() -> str:
             choice = str(settings.get_setting("icons"))
         except Exception:
             choice = "auto"
-    if choice not in ("nerd", "plain", "none"):
-        choice = "nerd" if _fonts_have_nerd_glyphs() else "plain"
+    if choice not in ("nerd", "plain", "ascii", "none"):
+        choice = "nerd" if _fonts_have_nerd_glyphs() else ("plain" if _symbols_ok() else "ascii")
     _MODE = choice
     return _MODE
 
@@ -85,6 +124,8 @@ def icon(name: str) -> str:
     m = mode()
     if m == "none":
         return ""
+    if m == "ascii":
+        return ASCII.get(name, ".")
     if m == "plain":
         return PLAIN.get(name, "•")
     pair = ICONS.get(name, ["", ""])

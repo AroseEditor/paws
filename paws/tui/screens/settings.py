@@ -24,7 +24,7 @@ RICED_ROWS = {"nsfw", "random_banner", "notifications", "notify_sound"}
 OK, OFF, CYAN = "#5ff0a0", "#9aa5c4", "#00d0ff"
 CYCLES = {
     "notifications": ("auto", "always", "toasts", "off"),
-    "icons": ("auto", "nerd", "plain", "none"),
+    "icons": ("auto", "nerd", "plain", "ascii", "none"),
 }
 MODE_NOTES = {
     "protanopia": "red looks weak or dark",
@@ -156,7 +156,7 @@ class SettingsScreen(Screen):
                         "background.",
                         "settings",
                     ),
-                    ("icons", "Menu icons", choice(get("icons")), "auto uses a nerd font when one is installed. takes effect next start.", "settings"),
+                    ("icons", "Menu icons", choice(get("icons")), "auto uses a nerd font when one is installed, plain symbols otherwise, ascii when the console can't show them. takes effect next start.", "settings"),
                     ("random_banner", "Random banner", switch(get("random_banner")), "new home art every time you get to the menu", "banner"),
                     ("nsfw", "NSFW art", switch(get("nsfw")), "show 18+ art in the gallery, never while this is off", "nsfw"),
                 ],

@@ -63,8 +63,12 @@ def run(args) -> int:
         print(f"notifications: {settings.get_setting('notifications')} (auto / always / toasts / off)")
     elif what == "icons":
         if args.value is not None:
-            settings.set_setting("icons", args.value if args.value in ("auto", "nerd", "plain", "none") else "auto")
-        print(f"icons: {settings.get_setting('icons')} (auto / nerd / plain / none; takes effect next start)")
+            settings.set_setting(
+                "icons", args.value if args.value in ("auto", "nerd", "plain", "ascii", "none") else "auto"
+            )
+        print(
+            f"icons: {settings.get_setting('icons')} (auto / nerd / plain / ascii / none; takes effect next start)"
+        )
     elif what == "type":
         if args.value is not None:
             from ... import riced
