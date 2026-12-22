@@ -24,6 +24,7 @@ NAMES = (
     "alias",
     "desktop",
     "tickets",
+    "keys",
     "art",
     "settings",
     "update",
