@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import logging
 import os
 import sys
@@ -10,6 +11,9 @@ Image = None
 CELL = (10, 20)
 _GRAPHICS = False
 _TGP = False
+
+_WIN_READ_BUF: collections.deque = collections.deque()
+
 
 def _probe_wanted() -> bool:
     """windows: the terminal probe writes escape queries at the console to find cell size and
@@ -26,9 +30,38 @@ def _probe_wanted() -> bool:
     return True
 
 
+def _windows_safe_read(fd, length, timeout=None):
+    """textual_image's own windows reader waits on the raw console handle and then does an untimed
+    os.read() - the handle wakes on ANY queued input record (a resize, a focus change), not just the
+    reply it's waiting for, so that second read can block for real with nothing bounding it. reuse our
+    own already-bounded console reader instead, which drains and puts back whatever isn't the reply"""
+    from ...windows import console
+
+    if not _WIN_READ_BUF:
+        text = console._read_console_reply(timeout if timeout is not None else 0.7)
+        if not text:
+            raise TimeoutError("timeout waiting for the terminal's reply")
+        _WIN_READ_BUF.extend(text)
+    out = []
+    while _WIN_READ_BUF and len(out) < length:
+        out.append(_WIN_READ_BUF.popleft())
+    return "".join(out)
+
+
+def _patch_windows_probe():
+    import textual_image._terminal as _probe
+
+    if getattr(_probe, "_paws_patched", False):
+        return
+    _probe.read = _windows_safe_read
+    _probe._paws_patched = True
+
+
 if _probe_wanted():
     try:
         logging.getLogger("textual_image").setLevel(logging.CRITICAL)
+        if sys.platform == "win32":
+            _patch_windows_probe()
         import textual_image._terminal as _probe
 
         _probe._PROBE_TIMEOUT = 0.7

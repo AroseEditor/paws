@@ -77,17 +77,22 @@ class PawsApp(App):
         self.underlay = Underlay(self)
         self.underlay.start()
         self.app_resume_signal.subscribe(self, lambda app: self.force_full_repaint())
-        self.run_worker(self._remember_good_config, thread=True, group="known-good")
-        # a daemon thread, not a worker: asyncio waits for worker threads on exit, and these lookups can take minutes,
-        # which left quit hanging until ctrl+c. everything here is saved as it goes, so dying mid-way loses nothing
         self._fixer_busy = False
-        self._start_fixer()
         self.set_interval(LIVE_UPDATE_EVERY, self._live_update_check)
-        self.run_doctor()
         self.set_interval(3.0, self._watch_config)
         self.push_screen(HomeScreen())
         self._fit_to_height(self.size.height)
         self.call_after_refresh(self._drop_splash)
+        self.call_after_refresh(self._start_background_scans)
+
+    def _start_background_scans(self):
+        """the game-ownership scan and the doctor check are real cpu/network work - across a big library
+        they can fight the gil hard enough to delay the very first paint, so they wait for it instead"""
+        self.run_worker(self._remember_good_config, thread=True, group="known-good")
+        # a daemon thread, not a worker: asyncio waits for worker threads on exit, and these lookups can take minutes,
+        # which left quit hanging until ctrl+c. everything here is saved as it goes, so dying mid-way loses nothing
+        self._start_fixer()
+        self.run_doctor()
 
     def _drop_splash(self):
         if os.name != "nt":
@@ -258,25 +263,37 @@ class PawsApp(App):
 
     def _watch_config(self):
         """the live fixer: an edit made by hand, or by anything else, gets the same treatment as a start. it waits for
-        the file to stop changing and leaves a config that doesn't parse alone, that's somebody halfway through a save"""
-        stamp = self._config_stamp()
-        if self._fixer_busy or stamp is None or stamp == self._fixed_stamp:
-            self._pending_stamp = None
+        the file to stop changing and leaves a config that doesn't parse alone, that's somebody halfway through a save.
+        the stat and parse run off the main thread: a big config.yaml makes the parse itself slow enough to freeze
+        every keypress for its duration if it ran here"""
+        if self._watch_busy:
             return
-        if stamp != getattr(self, "_pending_stamp", None):
-            self._pending_stamp = stamp
-            return
-        self._pending_stamp = None
-        from .. import config
+        self._watch_busy = True
+        threading.Thread(target=self._watch_config_worker, name="paws-watch-config", daemon=True).start()
 
+    def _watch_config_worker(self):
         try:
-            config.parsed()
-        except Exception:
-            self._fixed_stamp = stamp
-            return
-        self._start_fixer()
+            stamp = self._config_stamp()
+            if self._fixer_busy or stamp is None or stamp == self._fixed_stamp:
+                self._pending_stamp = None
+                return
+            if stamp != getattr(self, "_pending_stamp", None):
+                self._pending_stamp = stamp
+                return
+            self._pending_stamp = None
+            from .. import config
+
+            try:
+                config.parsed()
+            except Exception:
+                self._fixed_stamp = stamp
+                return
+            self._start_fixer()
+        finally:
+            self._watch_busy = False
 
     _fixed_stamp = None
+    _watch_busy = False
 
     def _add_missing_games(self):
         try:
