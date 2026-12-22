@@ -13,14 +13,16 @@ _TGP = False
 
 def _probe_wanted() -> bool:
     """windows: the terminal probe writes escape queries at the console to find cell size and
-    graphics support, and neither conhost nor a default windows terminal answers them - it just
-    stalls the start. block pictures need none of it, so don't probe unless asked to"""
+    graphics support, and a terminal that doesn't answer them just stalls the start. block pictures
+    need none of it, so only probe when the ladder found a protocol textual_image can draw (kitty or
+    sixel - it has no iTerm2 renderer, so iTerm2 terminals get blocks)"""
     if sys.__stdout__ is None or not sys.__stdout__.isatty():
         return False
     if sys.platform == "win32":
         from ...windows import console
 
-        return console.graphics() == "sixel"
+        able = console.protocols()
+        return "sixel" in able or "kitty" in able
     return True
 
 

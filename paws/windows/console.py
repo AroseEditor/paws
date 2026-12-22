@@ -13,13 +13,17 @@ from __future__ import annotations
 import atexit
 import ctypes
 import os
+import re
 import shutil
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 UTF8_CODEPAGE = 65001
 ENABLE_PROCESSED_OUTPUT = 0x0001
 ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+
+PROBE_TIMEOUT = 0.2  # seconds to wait for a device-attributes reply: a terminal answers at once or never
+DA1 = "\x1b[c"  # "what are you": the reply lists 4 among the attributes when it can draw sixel
 
 _saved_codepages: tuple[int, int] | None = None
 
@@ -201,22 +205,224 @@ def colour_depth(env: Mapping[str, str] | None = None) -> str:
     if env.get("WT_SESSION") or (env.get("TERM_PROGRAM") or "").lower() == "vscode":
         return "24-bit"
     term = (env.get("TERM") or "").lower()
+    program = (env.get("TERM_PROGRAM") or "").lower()
+    if program in ("wezterm", "ghostty", "kitty", "iterm.app") or any(
+        hint in term for hint in ("kitty", "ghostty", "wezterm", "foot", "alacritty", "direct", "truecolor", "24bit")
+    ):
+        return "24-bit"
     if term and term not in ("dumb", "unknown"):
         return "256"  # a shell that exports TERM (git bash, msys) is at least 256
     return "16"
 
 
-def graphics(env: Mapping[str, str] | None = None) -> str:
-    """what the art and the riced look can draw here: "sixel", "block" or "none".
+# ---- pictures: what this terminal can actually draw -------------------------------------------------
+#
+# the ladder, best first: kitty graphics -> iTerm2 inline images -> sixel -> unicode half-blocks.
+# kitty and iTerm2 are proven by the environment (a terminal that speaks them says so); sixel has no
+# env var that tells the truth, so the terminal itself is asked (DA1) with a hard timeout, and a
+# terminal that stays quiet falls through to blocks. PAWS_GRAPHICS / PAWS_SIXEL still override.
 
-    kitty graphics don't exist on windows, and sixel (windows terminal 1.22+, off by default)
-    can't be probed without writing escape sequences at the user's console - so it's opt-in:
-    PAWS_GRAPHICS=1 (or PAWS_SIXEL=1) says this terminal handles it. block art always works.
-    """
+GRAPHICS_PROTOCOLS = ("kitty", "iterm2", "sixel", "block")
+
+_CHOICES = {
+    "0": "none", "off": "none", "none": "none", "false": "none", "no": "none",
+    "1": "sixel", "on": "sixel", "true": "sixel", "yes": "sixel", "sixel": "sixel",
+    "auto": "auto", "detect": "auto",
+    "kitty": "kitty", "tgp": "kitty",
+    "iterm2": "iterm2", "iterm": "iterm2", "osc1337": "iterm2",
+    "block": "block", "blocks": "block", "half": "block", "unicode": "block",
+}
+
+
+def graphics_choice(env: Mapping[str, str] | None = None) -> str | None:
+    """the explicit ask: a protocol, "auto", "none", or None when nothing was set. PAWS_GRAPHICS wins
+    over PAWS_SIXEL; "1" keeps its old meaning (sixel), "auto" asks the terminal. pure"""
     env = os.environ if env is None else env
-    setting = (env.get("PAWS_GRAPHICS") or "").lower()
-    if setting in ("0", "off", "none", "false"):
-        return "none"
-    if setting in ("1", "on", "true", "sixel") or env.get("PAWS_SIXEL") == "1":
+    raw = (env.get("PAWS_GRAPHICS") or "").strip().lower()
+    if raw:
+        return _CHOICES.get(raw, "auto")
+    sixel = (env.get("PAWS_SIXEL") or "").strip().lower()
+    if sixel in ("1", "true", "on", "yes"):
         return "sixel"
-    return "block"
+    if sixel in ("0", "false", "off", "no"):
+        return "block"
+    return None
+
+
+def known_protocols(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """protocols the environment itself proves, best first, without writing anything at the terminal"""
+    env = os.environ if env is None else env
+    term = (env.get("TERM") or "").lower()
+    program = (env.get("TERM_PROGRAM") or "").lower()
+    found = []
+    speaks_kitty = env.get("KITTY_WINDOW_ID") or env.get("GHOSTTY_RESOURCES_DIR") or "kitty" in term
+    if speaks_kitty or program in ("kitty", "ghostty"):
+        found.append("kitty")
+    if env.get("WEZTERM_EXECUTABLE") or env.get("ITERM_SESSION_ID") or program in ("wezterm", "iterm.app"):
+        found.append("iterm2")  # wezterm also draws sixel, but this is the simpler of the two it speaks
+    return tuple(found)
+
+
+def sixel_from_da1(reply: str | None) -> bool | None:
+    """True/False from a device-attributes reply (ESC[?62;4;22c lists sixel as 4), None when the
+    terminal never answered. pure, so the decision is testable without a terminal"""
+    if not reply:
+        return None
+    for attrs in re.findall(r"\x1b\[\?([0-9;]*)c", reply):
+        params = {int(p) for p in attrs.split(";") if p.isdigit()}
+        return 4 in params
+    return None
+
+
+_SIXEL: bool | None = None
+_ASKED = False
+
+
+def probe_sixel(read: Callable[[float], str] | None = None, timeout: float = PROBE_TIMEOUT) -> bool | None:
+    """ask the terminal once whether it draws sixel. None means it stayed quiet (or there is no
+    console to ask), and pictures fall through to blocks. never waits past timeout: the windows
+    reader sits on the console input queue with a deadline, so a silent terminal costs one short
+    pause at startup and nothing after that (the answer is kept for the process)"""
+    global _SIXEL, _ASKED
+    if read is not None:  # tests: no terminal, no writes
+        return sixel_from_da1(read(timeout))
+    if _ASKED:
+        return _SIXEL
+    if not (_windows() and sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    if not vt_enabled(sys.stdout):  # ansi is off: the query would print as garbage instead of being answered
+        return None
+    _ASKED = True
+    _SIXEL = sixel_from_da1(_ask_terminal(DA1, timeout))
+    return _SIXEL
+
+
+def _ask_terminal(query: str, timeout: float) -> str:
+    try:
+        sys.stdout.write(query)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        return ""
+    try:
+        return _read_console_reply(timeout)
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _read_console_reply(timeout: float) -> str:
+    """whatever the terminal writes back before the deadline, read off the console input queue one
+    record at a time. records that aren't the reply (a keystroke, a window resize) are put back, so
+    the probe never eats what the operator typed"""
+    import msvcrt
+    import time
+
+    from ctypes import wintypes
+
+    class _Coord(ctypes.Structure):
+        _fields_ = [("X", wintypes.SHORT), ("Y", wintypes.SHORT)]
+
+    class _Char(ctypes.Union):
+        _fields_ = [("UnicodeChar", wintypes.WCHAR), ("AsciiChar", ctypes.c_char)]
+
+    class _Key(ctypes.Structure):
+        _fields_ = [
+            ("bKeyDown", wintypes.BOOL),
+            ("wRepeatCount", wintypes.WORD),
+            ("wVirtualKeyCode", wintypes.WORD),
+            ("wVirtualScanCode", wintypes.WORD),
+            ("uChar", _Char),
+            ("dwControlKeyState", wintypes.DWORD),
+        ]
+
+    class _Mouse(ctypes.Structure):
+        _fields_ = [
+            ("dwMousePosition", _Coord),
+            ("dwButtonState", wintypes.DWORD),
+            ("dwControlKeyState", wintypes.DWORD),
+            ("dwEventFlags", wintypes.DWORD),
+        ]
+
+    class _Size(ctypes.Structure):
+        _fields_ = [("dwSize", _Coord)]
+
+    class _Menu(ctypes.Structure):
+        _fields_ = [("dwCommandId", wintypes.UINT)]
+
+    class _Focus(ctypes.Structure):
+        _fields_ = [("bSetFocus", wintypes.BOOL)]
+
+    class _Event(ctypes.Union):
+        _fields_ = [
+            ("KeyEvent", _Key),
+            ("MouseEvent", _Mouse),
+            ("WindowBufferSizeEvent", _Size),
+            ("MenuEvent", _Menu),
+            ("FocusEvent", _Focus),
+        ]
+
+    class _Input(ctypes.Structure):
+        _fields_ = [("EventType", wintypes.WORD), ("Event", _Event)]
+
+    key_event = 0x0001
+    k32 = _kernel32()
+    handle = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    buffer = (_Input * 32)()
+    typed: list[str] = []
+    kept: list[_Input] = []
+    deadline = time.monotonic() + max(0.0, timeout)
+    while len(typed) < 64:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        if k32.WaitForSingleObject(handle, max(1, int(left * 1000))) != 0:  # WAIT_OBJECT_0
+            break
+        ready = wintypes.DWORD()
+        if not k32.GetNumberOfConsoleInputEvents(handle, ctypes.byref(ready)) or not ready.value:
+            break
+        got = wintypes.DWORD()
+        if not k32.ReadConsoleInputW(handle, buffer, min(ready.value, 32), ctypes.byref(got)):
+            break
+        for i in range(got.value):
+            record = buffer[i]
+            key = record.Event.KeyEvent
+            if record.EventType == key_event and key.bKeyDown and key.uChar.UnicodeChar:
+                typed.append(key.uChar.UnicodeChar)
+            else:
+                kept.append(record)
+        if typed and re.search(r"\x1b\[[?>]?[0-9;]*c", "".join(typed)):
+            break  # a whole device-attributes reply: no reason to sit out the rest of the deadline
+    if kept:
+        put = (_Input * len(kept))(*kept)
+        k32.WriteConsoleInputW(handle, put, len(kept), ctypes.byref(wintypes.DWORD()))
+    return "".join(typed)
+
+
+def protocols(
+    env: Mapping[str, str] | None = None,
+    read: Callable[[float], str] | None = None,
+    timeout: float = PROBE_TIMEOUT,
+) -> tuple[str, ...]:
+    """every picture protocol this terminal can take, best first, blocks last. an explicit
+    PAWS_GRAPHICS setting is the whole answer; otherwise kitty/iTerm2 come from the environment and
+    sixel from the timed DA1 probe. blocks are always there"""
+    choice = graphics_choice(env)
+    if choice == "none":
+        return ("none",)
+    if choice and choice != "auto":
+        return ("block",) if choice == "block" else (choice, "block")
+    out = list(known_protocols(env))
+    if "kitty" not in out and "sixel" not in out and probe_sixel(read, timeout):
+        out.append("sixel")  # kitty terminals already get the sharpest pictures: no need to spend the probe
+    out.append("block")
+    return tuple(out)
+
+
+def graphics(
+    env: Mapping[str, str] | None = None,
+    read: Callable[[float], str] | None = None,
+    timeout: float = PROBE_TIMEOUT,
+) -> str:
+    """the best picture protocol here: "kitty", "iterm2", "sixel", "block" or "none". the rest of the
+    ladder is protocols(); a consumer that can't draw the best one asks for the next it can"""
+    return protocols(env, read, timeout)[0]
+

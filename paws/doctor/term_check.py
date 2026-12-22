@@ -107,15 +107,23 @@ def _windows_rows(env: Mapping[str, str]) -> list:
             )
         )
 
-    art = console.graphics(env)
+    able = console.protocols(env)
+    art = able[0]
+    chosen = console.graphics_choice(env)
     out.append(
         CheckResult(
             True,
             "Pictures",
             {
-                "sixel": "sixel pictures (you said this terminal handles them)",
-                "block": "block pictures - kitty graphics don't exist on windows and sixel is off by default in"
-                " windows terminal; set PAWS_GRAPHICS=1 if yours has it on",
+                "kitty": "kitty graphics: sharp pictures and the glass background",
+                "iterm2": "iTerm2 inline images (wezterm and friends speak it)"
+                + (", sixel too" if "sixel" in able else "")
+                + " - sharp pictures need kitty or sixel, block pictures otherwise",
+                "sixel": "sixel pictures ("
+                + ("you set PAWS_GRAPHICS/PAWS_SIXEL" if chosen else "the terminal answered the sixel probe")
+                + ")",
+                "block": "block pictures - half-block colour, always works. this terminal didn't answer the"
+                " sixel probe: set PAWS_GRAPHICS=sixel if it draws sixel anyway",
                 "none": "pictures off (PAWS_GRAPHICS=0)",
             }[art],
             "info",
