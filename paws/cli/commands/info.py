@@ -26,9 +26,5 @@ def run(args) -> int:
     if args.json:
         print(json.dumps(snap.as_dict(), indent=2))
         return 0
-    print(snap.report())
-
-    if snap.backend.kind and snap.backend.note and not snap.backend.installable:
-        print()
-        print(f"note: {snap.backend.note}")
+    print(snap.report())  # the note is already a row in it; printing it again read as two notes
     return 0
