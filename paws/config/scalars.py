@@ -113,16 +113,34 @@ def get_scalar(key: str) -> str | None:
     return None
 
 
+_CACHE: dict[Path, tuple[int, dict]] = {}
+
+
 def parsed(path: Path | None = None) -> dict:
+    """every write anywhere in paws goes through config.batch()/write(), which changes the file's mtime,
+    so a cache keyed on that mtime is safe: this is called from a dozen call sites, several of them on
+    every start and on every live-config tick, and a big config.yaml makes a fresh parse of it slow
+    enough on its own to be worth never doing twice for the same bytes"""
     p = path or find_config()
-    if p and p.exists():
-        try:
-            data = yaml.safe_load(p.read_text()) or {}
-            if isinstance(data, dict):
-                return data
-        except yaml.YAMLError:
-            pass
-    return {}
+    if not (p and p.exists()):
+        return {}
+    try:
+        stamp = p.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    cached = _CACHE.get(p)
+    if stamp is not None and cached is not None and cached[0] == stamp:
+        return cached[1]
+    data: dict = {}
+    try:
+        loaded = yaml.safe_load(p.read_text()) or {}
+        if isinstance(loaded, dict):
+            data = loaded
+    except yaml.YAMLError:
+        pass
+    if stamp is not None:
+        _CACHE[p] = (stamp, data)
+    return data
 
 
 def get_list(section: str) -> list[str]:
