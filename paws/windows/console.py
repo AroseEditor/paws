@@ -187,6 +187,42 @@ def size(fallback=(80, 24)):
     return os.terminal_size(fallback)
 
 
+def cell_size() -> tuple[int, int] | None:
+    """the console font's cell in pixels (width, height), or None when this console can't say.
+
+    only a real conhost knows its font: under a pseudo console (windows terminal talks through
+    conpty) the font query comes back with a zero width, so there the ui keeps its own default.
+    this is what keeps pictures from being squashed when the font's cell isn't exactly 1:2"""
+    if not _windows():
+        return None
+    try:
+        from ctypes import wintypes
+
+        class COORD(ctypes.Structure):
+            _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+
+        class FONT_INFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.ULONG),
+                ("nFont", wintypes.DWORD),
+                ("dwFontSize", COORD),
+                ("FontFamily", wintypes.UINT),
+                ("FontWeight", wintypes.UINT),
+                ("FaceName", wintypes.WCHAR * 32),
+            ]
+
+        info = FONT_INFO()
+        info.cbSize = ctypes.sizeof(FONT_INFO)
+        handle = _handle(sys.stdout)
+        if not _kernel32().GetCurrentConsoleFontEx(ctypes.c_void_p(handle), False, ctypes.byref(info)):
+            return None
+        if info.dwFontSize.X > 0 and info.dwFontSize.Y > 0:
+            return int(info.dwFontSize.X), int(info.dwFontSize.Y)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
 def is_elevated() -> bool:
     """running as administrator. on windows it changes nothing for paws: same user, same %AppData%"""
     if not _windows():
@@ -212,6 +248,10 @@ def colour_depth(env: Mapping[str, str] | None = None) -> str:
         return "24-bit"
     if term and term not in ("dumb", "unknown"):
         return "256"  # a shell that exports TERM (git bash, msys) is at least 256
+    if _windows() and (env.get("COMSPEC") or env.get("PROMPT") is not None or env.get("PSModulePath")):
+        # a windows console with VT on (paws turns it on) takes 256-colour SGR; only the legacy console
+        # attributes were limited to 16, and those aren't what we write through
+        return "256"
     return "16"
 
 
