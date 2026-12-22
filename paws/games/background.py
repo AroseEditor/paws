@@ -1,12 +1,26 @@
 from __future__ import annotations
 
 import json
+import socket
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import config
 from ..paths import paws_home
 from .apply import apply_plan
 from .plan import _in_library, plan_add
+
+
+def _online(timeout: float = 2.0) -> bool:
+    """one cheap tcp connect, not a real request: a dead connection fails this in milliseconds, so the
+    whole missing-games scan can bail before it spends real time walking hundreds of depots through
+    individually-timed-out lookups on a machine that has no route to steam at all right now"""
+    for host in ("api.steampowered.com", "store.steampowered.com"):
+        try:
+            with socket.create_connection((host, 443), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 DEPOT_SECTIONS = ("ManifestIds", "DecryptionKeys", "AdditionalDepots")  # keyed by depot
 APP_SECTIONS = ("AppIds", "AdditionalApps", "AdditionalPackageApps", "AppTokens", "DlcData")  # by hand or older paws
@@ -160,7 +174,7 @@ def run(report=None) -> list[str]:
     from ..steam.sync import restore
     from .download import unblock
 
-    added = add_missing(report)
+    added = add_missing(report) if _online() else []
     try:
         from .download import demote_private_apps, drop_private_sections
 

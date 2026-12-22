@@ -9,7 +9,7 @@ class SourceError(Exception):
     pass
 
 
-def get_json(url, timeout=20):
+def get_json(url, timeout=6):
     data = http.get_json(url, timeout=timeout)
     if not isinstance(data, dict):
         raise SourceError("got something odd back")

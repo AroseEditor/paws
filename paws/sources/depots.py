@@ -102,8 +102,12 @@ def owners(depots, limit: int = 400, workers: int = 12, progress=None) -> dict[s
             if found:
                 for sibling in _own_depots(found[0]):
                     known.setdefault(sibling, {"appid": found[0], "name": found[1]})
-            _save(cache)  # as it goes: closing paws mid-way must not throw the finished lookups away
             done[0] += 1
+            # as it goes, but not on every single depot: re-dumping the whole (growing) cache to disk under
+            # this lock on every item serialized all the workers around one json.dumps + file write each,
+            # turning a 12-way parallel network scan into something close to one request at a time
+            if done[0] % 20 == 0:
+                _save(cache)
             if progress is not None:
                 progress(done[0], len(fresh))
 
@@ -114,6 +118,7 @@ def owners(depots, limit: int = 400, workers: int = 12, progress=None) -> dict[s
             progress(0, len(fresh))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(one, fresh))
+        _save(cache)
     return {d: (known[d]["appid"], known[d].get("name", "")) for d in wanted if known.get(d, {}).get("appid")}
 
 
