@@ -8,6 +8,15 @@ home = Path(tempfile.mkdtemp())
 for sub in (".config/SLSsteam", ".local/share/SLSsteam", ".cache", ".steam/steam/config", ".steam/steam/steamapps", ".steam/steam/depotcache"):
     (home / sub).mkdir(parents=True, exist_ok=True)
 os.environ["HOME"] = str(home)
+if os.name == "nt":
+    # keep every path in the throwaway home: windows reads USERPROFILE for Path.home(),
+    # APPDATA for the SLSsteam config and the registry for steam (PAWS_STEAM_ROOT overrides it)
+    os.environ["USERPROFILE"] = str(home)
+    os.environ["APPDATA"] = str(home / "AppData/Roaming")
+    os.environ["LOCALAPPDATA"] = str(home / "AppData/Local")
+    os.environ["PAWS_STEAM_ROOT"] = str(home / ".steam/steam")
+    (home / "AppData/Roaming/SLSsteam").mkdir(parents=True, exist_ok=True)
+    (home / ".steam/steam/steam.exe").write_text("")
 os.environ["PAWS_TYPE"] = "minimal"
 for _k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
     os.environ.pop(_k, None)  # paws puts SLSsteam's config under XDG_CONFIG_HOME, which would be the real one
@@ -37,7 +46,7 @@ check("shared keys read", download.build_reads("AppIds"))
 text = default_config_text()
 check("fresh config has no private sections", [k for k in download.PRIVATE_ONLY if f"\n{k}:" in text], [])
 
-cfg = home / ".config/SLSsteam/config.yaml"
+cfg = (home / "AppData/Roaming/SLSsteam/config.yaml") if os.name == "nt" else (home / ".config/SLSsteam/config.yaml")
 cfg.write_text("UseWhitelist: yes\nAppIds:\nAdditionalApps:\nManifestIds:\n")
 check("fill adds no private sections", [k for k in missing_keys(cfg) if k in download.PRIVATE_ONLY], [])
 (home / ".steam/steam/config/config.vdf").write_text('"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n}\n')
@@ -138,8 +147,9 @@ with mock.patch("paws.steam.is_running", lambda: True):  # Plugins is off: stage
             check("Plugins on + steam running: not written into a live steam", True)
 installed = plugins.plugins_dir() / "download.lua"
 check("plugin written", installed.read_bytes(), STUB)
-check("plugin file is owner only", oct(installed.stat().st_mode & 0o777), "0o600")
-check("plugins folder is owner only", oct(installed.parent.stat().st_mode & 0o777), "0o700")
+if os.name != "nt":  # windows has no unix permission bits: chmod only toggles read-only there
+    check("plugin file is owner only", oct(installed.stat().st_mode & 0o777), "0o600")
+    check("plugins folder is owner only", oct(installed.parent.stat().st_mode & 0o777), "0o700")
 check("Plugins turned on", result["plugins_turned_on"] and plugins.master_on())
 check("steam running: told to restart it", result["restart_steam"])
 check("DisableUpdates turned off", result["updates_turned_on"] and yaml.safe_load(cfg.read_text())["DisableUpdates"], False)
@@ -210,7 +220,8 @@ lib64 = work / "SLSsteam64.so"
 lib64.write_bytes(fake_elf(b"\x90", bits=64))
 lib32 = work / "SLSsteam32.so"
 lib32.write_bytes(fake_elf(b"\x90"))
-check("a 64-bit SLSsteam for a 32-bit client is refused", "64-bit build" in (bits_problem(lib64) or ""))
+if os.name != "nt":  # the steam client's word size comes from an ELF there; windows has no ELF steam
+    check("a 64-bit SLSsteam for a 32-bit client is refused", "64-bit build" in (bits_problem(lib64) or ""))
 check("a 32-bit SLSsteam is fine", bits_problem(lib32), None)
 
 # ---- launchers: LD_AUDIT quoted the desktop entry spec's way -----------------------------------
@@ -252,25 +263,26 @@ check("and the loader's reason is in it", bool(found) and "ELFCLASS64" in found[
 with mock.patch("paws.steam.is_running", lambda: True), mock.patch("paws.steam.launch.sls_injected", lambda: True):
     check("steam with SLSsteam loaded is fine", check_steam_without_sls(), [])
 
-asked = subprocess.Popen(
-    [sys.executable, "-c", "import time; time.sleep(20)"],
-    env={**os.environ, "LD_AUDIT": str(work / "missing" / "SLSsteam.so")},
-    stderr=subprocess.DEVNULL,
-)
-try:
-    import time
+if Path("/proc").exists():  # how a running process's environment is read is linux-only
+    asked = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(20)"],
+        env={**os.environ, "LD_AUDIT": str(work / "missing" / "SLSsteam.so")},
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        import time
 
-    for _ in range(40):  # until the child has exec'd: before that /proc shows the parent's environment
-        if b"LD_AUDIT" in Path(f"/proc/{asked.pid}/environ").read_bytes():
-            break
-        time.sleep(0.05)
-    check("the child really asks for SLSsteam", b"SLSsteam" in Path(f"/proc/{asked.pid}/environ").read_bytes())
-    with mock.patch("paws.steam.process.steam_pids", lambda: [asked.pid]), mock.patch(
-        "paws.steam.process.helper_pids", lambda: []
-    ):
-        check("LD_AUDIT asked for but not loaded doesn't count as injected", injected_now(), False)
-finally:
-    asked.kill()
+        for _ in range(40):  # until the child has exec'd: before that /proc shows the parent's environment
+            if b"LD_AUDIT" in Path(f"/proc/{asked.pid}/environ").read_bytes():
+                break
+            time.sleep(0.05)
+        check("the child really asks for SLSsteam", b"SLSsteam" in Path(f"/proc/{asked.pid}/environ").read_bytes())
+        with mock.patch("paws.steam.process.steam_pids", lambda: [asked.pid]), mock.patch(
+            "paws.steam.process.helper_pids", lambda: []
+        ):
+            check("LD_AUDIT asked for but not loaded doesn't count as injected", injected_now(), False)
+    finally:
+        asked.kill()
 
 # ---- the shipped download.lua: no network, no outside repo needed --------------------------------------------
 check("paws ships download.lua", plugins.BUNDLED.is_file())
@@ -282,7 +294,11 @@ def offline(*a, **k):
     raise OSError("offline")
 
 
-with mock.patch("paws.steam.is_running", lambda: False), mock.patch("paws.util.http.get", offline):
+with mock.patch("paws.steam.is_running", lambda: False), mock.patch("paws.util.http.get", offline), mock.patch(
+    "paws.sls.plugin_manifest.current_key",
+    lambda: {"steam_arch": 32, "sls_arch": 32, "steam_build": "", "sls_version": ""},
+):
+    # the bundled copy is 32-bit: on a 64-bit client paws refuses it on purpose and says so
     plugins.install_download()
 check("installed offline from the shipped copy", hashlib.sha256(installed.read_bytes()).hexdigest(), plugins.DOWNLOAD_SHA256)
 

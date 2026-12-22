@@ -270,10 +270,12 @@ def _activate(appid, added, timeout, copy_to_clipboard, auto_manage, steam_bin, 
         result["error"] = "SLSsteam is not installed"
         return result
     if sls.kind == "windows":
+        from ..windows import port
         from ..windows.port import WORKS_WITHOUT_PORT
 
+        name = port.label(sls.port)
         result["error"] = (
-            "HubCapTools is installed and paws can read its config and cache, but it has no way to "
+            f"{name} is installed and paws can read its config and cache, but it has no way to "
             "hand paws a type 2 ticket yet - that needs knowing how the port serves them. nothing "
             "else is blocked: " + WORKS_WITHOUT_PORT
         )

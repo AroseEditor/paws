@@ -372,13 +372,18 @@ def missing_patterns(path: Path) -> list[str] | None:
 
 
 def bundled_download() -> bytes | None:
-    """paws' own 32-bit copy, when it's there and still the checked file"""
+    """paws' own 32-bit copy, when it's there and still the checked file.
+
+    a windows checkout with core.autocrlf hands the .lua over with CRLF, which changes its
+    sha256 without changing a single line of lua. compare (and install) the LF form, the one
+    the hash was pinned on"""
     import hashlib
 
     try:
-        data = BUNDLED.read_bytes()
+        raw = BUNDLED.read_bytes()
     except OSError:
         return None
+    data = raw.replace(b"\r\n", b"\n")
     return data if hashlib.sha256(data).hexdigest() == DOWNLOAD_SHA256 else None
 
 

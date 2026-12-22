@@ -68,6 +68,17 @@ _SAMPLE = ("f011", "e69b", "eb6b")
 
 
 def _fonts_have_nerd_glyphs():
+    from ...windows import IS_WINDOWS
+
+    if IS_WINDOWS:
+        # windows has no fc-list. the font registry / fonts folder is the same question:
+        # is a nerd font installed at all (the terminal still has to be using it)
+        try:
+            from ...windows import fonts
+
+            return fonts.installed()
+        except OSError:
+            return False
     fc = shutil.which("fc-list")
     if not fc:
         return False

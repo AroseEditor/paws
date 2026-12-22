@@ -223,6 +223,7 @@ def detect_steam() -> Steam:
 BACKENDS = {
     "slssteam": {"os": "linux", "title": "SLSsteam", "open": True},
     "headcrab": {"os": "linux", "title": "HeadCrab", "open": False},
+    "cracksteam": {"os": "windows", "title": "Crack Steam", "open": False},
     "hubcaptools": {"os": "windows", "title": "HubCapTools", "open": False},
     "openvalve": {"os": "windows", "title": "OpenValve", "open": False},
 }
@@ -292,39 +293,56 @@ def _linux_backend() -> Backend:
 
 
 def _windows_backend() -> Backend:
-    """OpenValve is a manager with nothing to install; HubCapTools is a dll proxy paws can fetch.
-    both are found the same way - by where their config lives - so this never has to guess"""
+    """the active windows port, plus any others that are also on the machine. Crack Steam takes
+    steam.exe over through IFEO, HubCapTools is a dll proxy paws can fetch, OpenValve is a
+    manager. all three are found by what they leave behind, so this never has to guess"""
     from .windows import port
 
-    which = port.detect()
+    ports = port.found()
+    which = ports[0] if ports else None
+    also = f"  (+ {', '.join(port.label(p) for p in ports[1:])})" if len(ports) > 1 else ""
+    if which == "cracksteam":
+        cfg = port.crack_steam_config()
+        evidence = port.crack_steam_evidence()
+        return Backend(
+            kind="cracksteam",
+            detail=(", ".join(evidence) + also) if evidence else f"config={cfg}{also}",
+            config=str(cfg),
+            cache=str(cfg.parent / "cache"),
+            injected=port.injected(),
+            installable=True,
+            note="Crack Steam is an SLSsteam build: paws reads and writes its config, and its own "
+            "SLSLoader.exe does install / uninstall / IFEO. close steam before changing it"
+            + also,
+        )
     if which == "openvalve":
         cfg = port.openvalve_config()
         return Backend(
             kind="openvalve",
-            detail=f"config={cfg}",
+            detail=f"config={cfg}{also}",
             config=str(cfg),
             cache=str(cfg.parent / "cache"),
             injected=cfg.exists(),
             installable=False,
             note="OpenValve is an SLSsteam build, so its config is the standard one - paws reads and "
-            "writes it directly, there's nothing to install or update",
+            "writes it directly, there's nothing to install or update" + also,
         )
     if which == "hubcaptools":
         dll = port.proxy_dll()
         return Backend(
             kind="hubcaptools",
-            detail=f"proxy={dll.name if dll else ''}",
+            detail=f"proxy={dll.name if dll else ''}{also}",
             version=port.installed_version() or "",
             latest=port.latest_version() or "",
             config=str(port.config_dir() or ""),
             cache=str((port.config_dir() or Path(".")) / "cache"),
             injected=True,
             installable=True,
-            note="close steam before installing or updating - the proxy dll goes next to steam.exe",
+            note="close steam before installing or updating - the proxy dll goes next to steam.exe" + also,
         )
     return Backend(
         installable=True,
-        note="nothing found - Install fetches HubCapTools from its repo, or use OpenValve's own installer",
+        note="nothing found - Install fetches HubCapTools from its repo, or use Crack Steam / OpenValve's own installer",
     )
 
 

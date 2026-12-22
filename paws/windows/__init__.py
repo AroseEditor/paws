@@ -1,6 +1,7 @@
 """the windows side of paws. same tool, same menus: these are just the bits windows does differently
-(folders, the registry, steam.exe, the console window). SLSsteam itself is linux only, its windows ports are stubbed
-in port.py for now. everything here is safe to import on linux too"""
+(folders, the registry, steam.exe, the console window, shortcuts, the symbols font). SLSsteam itself is
+linux only; its windows ports (Crack Steam, HubCapTools, OpenValve) live in port.py. everything here is
+safe to import on linux too"""
 
 from __future__ import annotations
 

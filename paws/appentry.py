@@ -137,9 +137,17 @@ class Result:
 
 def _windows_exe() -> tuple[str, str]:
     """what a .lnk runs: the paws.exe pip made, else python -m paws. --hold keeps the window open on an error"""
-    exe = shutil.which("paws") or str(Path(sys.executable).parent / "Scripts" / "paws.exe")
-    if Path(exe).exists():
-        return exe, "--hold"
+    found = shutil.which("paws")
+    candidates = [
+        found,
+        str(Path(sys.executable).parent / "Scripts" / "paws.exe"),
+        str(Path(sys.executable).parent / "paws.exe"),
+    ]
+    for exe in candidates:
+        if exe and Path(exe).suffix.lower() == ".exe" and Path(exe).exists():
+            return exe, "--hold"
+    if found:  # only the .cmd shim is there: a shortcut has to go through cmd to run it
+        return os.environ.get("COMSPEC", "cmd.exe"), f'/c ""{found}" --hold"'
     return sys.executable, "-m paws --hold"
 
 
@@ -169,8 +177,10 @@ def _windows_link(link: Path, note: str) -> Result:
     return Result(True, [p for p in (link, icon) if p], note)
 
 
-def install() -> Result:
+def install(start_menu: bool = True) -> Result:
     if IS_WINDOWS:
+        if not start_menu:
+            return Result(True, [], "skipped the start menu entry")
         return _windows_link(desktop_file(), "added paws to the start menu")
     if not ICON_SRC.exists():
         return Result(False, [], f"icon not found: {ICON_SRC}")
@@ -191,12 +201,17 @@ def install() -> Result:
             destination.parent.mkdir(parents=True, exist_ok=True)
             src.resize((n, n), Image.LANCZOS).save(destination, optimize=True)
             written.append(destination)
-    d = desktop_file()
-    d.parent.mkdir(parents=True, exist_ok=True)
-    d.write_text(entry_text())
-    written.append(d)
+    if start_menu:
+        d = desktop_file()
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(entry_text())
+        written.append(d)
     _refresh_caches()
-    return Result(True, written, f"installed the paws icon ({len(written) - 1} size(s)) and launcher")
+    return Result(
+        True,
+        written,
+        f"installed the paws icon ({len(written)} file(s))" + (" and launcher" if start_menu else ""),
+    )
 
 
 def uninstall() -> Result:

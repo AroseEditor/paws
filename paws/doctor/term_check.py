@@ -42,6 +42,28 @@ def _windows_rows(env: Mapping[str, str]) -> list:
         CheckResult(True, "Terminal", f"{terminal.describe(term)} (TERM={env.get('TERM') or 'not set'})", "info")
     )
 
+    exe = shutil.which("paws")
+    out.append(
+        CheckResult(
+            bool(exe),
+            "paws on PATH",
+            exe
+            or "not found: `paws alias --install` puts it where cmd, powershell and windows terminal see it",
+            "ok" if exe else "warn",
+        )
+    )
+    attached = bool(sys.stdin and sys.stdin.isatty() and sys.stdout.isatty())
+    out.append(
+        CheckResult(
+            True,
+            "Launch",
+            "the TUI starts in this terminal, in place (no new window)"
+            if attached
+            else "no terminal attached: paws opens its own window",
+            "info",
+        )
+    )
+
     vt = console.vt_enabled(sys.stdout) or console.vt_enabled(sys.stderr)
     out.append(
         CheckResult(

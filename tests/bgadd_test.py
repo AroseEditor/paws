@@ -7,13 +7,37 @@ home = Path(tempfile.mkdtemp())
 for sub in (".config/SLSsteam/cache", ".local/share/paws", ".cache", ".steam/steam/config", ".steam/steam/steamapps"):
     (home / sub).mkdir(parents=True, exist_ok=True)
 os.environ["HOME"] = str(home)
+if os.name == "nt":
+    # every path this test relies on has to point into the throwaway home. windows reads
+    # USERPROFILE for Path.home(), APPDATA for paws' own folder and the SLSsteam config, and
+    # the registry for steam - PAWS_STEAM_ROOT keeps that one from being the real client
+    os.environ["USERPROFILE"] = str(home)
+    os.environ["APPDATA"] = str(home / "AppData/Roaming")
+    os.environ["LOCALAPPDATA"] = str(home / "AppData/Local")
+    os.environ["PAWS_STEAM_ROOT"] = str(home / "Steam")
+    for sub in ("AppData/Roaming/SLSsteam/cache", "Steam/config", "Steam/depotcache"):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    (home / "Steam/steam.exe").write_text("")
 os.environ["PAWS_TYPE"] = "minimal"
 import yaml
 from paws import config, drop, games
 from paws.config.tidy import tidy, unnamed_ids, split_comment
 from paws.games import background
+from paws.paths import paws_home
 from paws.sources import depots
 from paws.sources.base import GameInfo, SourceError
+
+if os.name == "nt":
+    # this test drives a machine with no SLSsteam build installed. a windows machine always has
+    # a port in %AppData% (even this throwaway one), which is public-style and writes
+    # AdditionalApps only. answer like "nothing installed" so the private-config path is tested
+    from paws.games import download as _download
+    from paws.sls import build as _build
+
+    _download.packages_supported = lambda: False
+    _download.reads = lambda key: False
+    _download.build_reads = lambda key: True
+    _build.is_port = lambda sls=None: False
 
 P, F = 0, []
 def check(n, got, want=True):
@@ -21,7 +45,7 @@ def check(n, got, want=True):
     if got == want: P += 1
     else: F.append(f"{n}: got {got!r}, want {want!r}")
 
-cfg = home / ".config/SLSsteam/config.yaml"
+cfg = (home / "AppData/Roaming/SLSsteam/config.yaml") if os.name == "nt" else (home / ".config/SLSsteam/config.yaml")
 BASE = """# top note
 UseWhitelist: yes
 AppIds:
@@ -103,7 +127,7 @@ check("removed", 620 in (data.get("AdditionalApps") or []), False)
 if not (data.get("ManifestIds") or {}):
     cfg.write_text(cfg.read_text().replace("ManifestIds:", "ManifestIds:\n  621: 555"))
 check("removed game stays removed", bg()[0], [])
-(home / ".config/paws/bg_add_skip.json").unlink()
+(paws_home() / "bg_add_skip.json").unlink()
 sfile = home / ".steam/steam/config/localconfig"  # owned game is not missing
 with mock.patch("paws.games.background._in_library", lambda a: True):
     check("owned is not missing", background.missing_games(), {})

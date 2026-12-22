@@ -127,7 +127,7 @@ def uninstall(sls: SlsInstall | None, purge: bool = False) -> dict:
     if sls is not None and sls.kind == "windows":
         from ..windows import port
 
-        report["removed"] = port.remove()
+        report["removed"] = port.remove(purge=purge)
         return report
 
     found = find_all()

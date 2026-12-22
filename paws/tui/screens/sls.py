@@ -99,6 +99,7 @@ def _install_options():
 _PRODUCTS = (
     ("SLSsteam", "slssteam", "linux"),
     ("HeadCrab", "headcrab", "linux"),
+    ("Crack Steam", "cracksteam", "windows"),
     ("OpenValve", "openvalve", "windows"),
     ("HubCapTools", "hubcaptools", "windows"),
 )
@@ -183,13 +184,16 @@ class SlsScreen(Screen):
                 self._ask_uninstall_headcrab()
                 return
             if sls and sls.kind == "windows":
-                # this used to just print a note and return, which read exactly like the button
-                # had done its job. say plainly that nothing was removed, and say why
-                self.set_out(
-                    "[#9db0e0]nothing was removed.[/] removing a windows port isn't implemented yet "
-                    "(it depends on how HubCapTools and OpenValve install themselves), so paws won't "
-                    "guess at which files are yours to delete. your config.yaml and tickets are untouched.\n\n"
-                    f"works on windows anyway: {WORKS_WITHOUT_PORT}"
+                from ...windows import port
+
+                self.app.push_screen(
+                    Confirm(
+                        f"Remove the {port.label(sls.port)} files paws can claim?\n"
+                        f"{sls.config or port.config_for(sls.port)}\n"
+                        "its launcher is asked first, and a config paws didn't create is left alone. steam has to be closed.",
+                        dangerous=True,
+                    ),
+                    self._do_uninstall,
                 )
             elif sls and sls.managed_by:
                 self.app.push_screen(
@@ -227,6 +231,8 @@ class SlsScreen(Screen):
         elif choice == "headcrab":
             self._confirm_headcrab()
         elif choice == "hubcaptools":
+            self._run("installing", lambda progress: sls_module.install_release(_any_source(), progress=progress))
+        elif choice == "cracksteam":
             self._run("installing", lambda progress: sls_module.install_release(_any_source(), progress=progress))
         elif choice == "openvalve":
             self.set_out(
@@ -338,7 +344,7 @@ class SlsScreen(Screen):
         if not yes:
             return
         sls = find_sls()
-        if sls and sls.lib_dir and (sls.managed_by or not os.access(sls.lib_dir, os.W_OK)):
+        if not IS_WINDOWS and sls and sls.lib_dir and (sls.managed_by or not os.access(sls.lib_dir, os.W_OK)):
             self._get_root(f"removing {sls.lib_dir}")
         self.app.run_job(
             "uninstalling", lambda progress: sls_module.uninstall(sls, purge=False), self._uninstalled

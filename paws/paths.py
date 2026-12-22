@@ -64,7 +64,22 @@ def default_config_dir() -> Path:
 
 def config_dirs() -> list[Path]:
     if IS_WINDOWS:
-        return [default_config_dir()]
+        # every windows port keeps its config somewhere of its own, in the same priority
+        # order windows/port.py detects them: Crack Steam, HubCapTools, OpenValve
+        from .windows.folders import appdata
+
+        dirs = [appdata() / "SLSCrackSteam"]
+        try:
+            from .steam.find import windows_root
+
+            root = windows_root()
+            if root is not None:
+                dirs.append(root / "config" / "hubcaptools")
+        except Exception:
+            pass
+        dirs.append(default_config_dir())
+        seen = set()
+        return [d for d in dirs if not (d in seen or seen.add(d))]
     app = HOME / ".var/app" / FLATPAK_ID
     dirs = [
         default_config_dir(),

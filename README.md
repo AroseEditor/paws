@@ -40,7 +40,7 @@ paws only edits the lines it needs to. ur comments, ur order and every value u d
 
 ## what it does
 
-- **installs, updates and removes SLSsteam** (and HeadCrab on linux, HubCapTools on windows)
+- **installs, updates and removes SLSsteam** (and HeadCrab on linux; Crack Steam, HubCapTools and OpenValve on windows)
 - **adds and removes games**
 - **takes dropped files** (.lua, .key, .manifest, a whole folder of them, or a .zip/.rar/.7z/.tar.gz/.pkg.tar.zst holding them — it reads inside and works out what's there). a zip carrying `configs.user.ini` (GSE/GBE) or SLSsteam's cache yamls goes into the ticket cache instead, overwriting what's there (old copy backed up)
 - **fills the config in for you** — drop a game's files and the appid, package, keys, manifests and dlc names land in the right sections, without touching the add-game screen
@@ -77,7 +77,7 @@ paws and read json back.
 - **distros:** arch and family (manjaro, endeavouros, cachyos, garuda, blackarch, steamos), debian and family (ubuntu, mint, pop!_os, zorin, kali, parrot, mx), fedora and family (nobara, bazzite, rocky, alma), opensuse, void, gentoo, alpine (steam through flatpak), nixos (needs nix-ld so the python wheels run). image based ones (steamos, bazzite, silverblue) are fine, paws only ever writes to ur home
 - **package managers:** pacman (paru / yay for the AUR), apt, dnf, rpm-ostree, zypper, xbps, apk, emerge, and steam from flatpak or snap. paws finds ur steam, works out which package owns SLSsteam and prints the right update or remove line. it never runs those for u
 - **desktops:** hyprland, sway, gnome, kde plasma, xfce, cinnamon, mate, lxqt, budgie, cosmic, deepin, wayland or x11. `paws --window` opens the terminal ur desktop ships with (konsole, ptyxis / gnome-terminal / kgx, xfce4-terminal, qterminal, mate-terminal ...) or kitty, foot, alacritty, wezterm, ghostty and friends
-- **windows:** 🚧 under construction (see below)
+- **windows:** 10 and 11: cmd, powershell 5.1 / 7, windows terminal, and their admin variants (see below)
 - **terminals:** anything with normal colours. kitty and ghostty also get sharp pictures and the glass background, konsole / foot / wezterm get sharp header pictures where sixel is on, the rest get blocky ones. the picture protocol is picked per terminal: kitty graphics, then iTerm2 inline images, then sixel (a terminal that answers the probe gets it without setting anything), then unicode half-blocks. no nerd font? plain icons, and ascii ones on a console that can't show unicode at all
 
 i built and tested it by hand on arch + hyprland + kitty. every other distro and desktop is only covered by the automated tests (and the docs of those distros), i didnt poke at them myself. if something looks off run `paws doctor`, it prints the distro, desktop, terminal, colours, locale and clipboard tool it sees. so if any distro has errors please open an issue and explain it in detail, i can't test them all myself.
@@ -233,22 +233,25 @@ if it says it cant make an environment, ur distro ships python without the venv 
 
 pick the look when u install: `./scripts/install.sh --riced` or `--minimal` (the one-liner installer takes the same flags, and both ask if u leave them out). riced is the full thing, background picture, banner, ascii art, mini games, desktop notifications. minimal is a plain terminal ui in ur own colours: no pictures, no mini games, no art, and notifications only inside the app. switch any time in Settings > Type, it applies right away. no steam yet? `paws doctor` prints the install line for ur package manager. `paws desktop` re-adds the icon and app menu entry (`--shortcut` puts one on ur desktop too, or tick it in Settings).
 
-## windows 🚧
+## windows
 
-**windows works, with one hole in it.** SLSsteam itself is linux only, so on windows paws drives one of its two ports. both are found automatically:
+**windows works, with one hole in it.** SLSsteam itself is linux only, so on windows paws drives one of its ports. all three are found automatically, and `paws info` / `paws doctor` name which one is **active** (and which others are also on the machine):
 
-- **HubCapTools** — a steam DLL proxy (`dwmapi.dll` next to `steam.exe`). `paws sls install` fetches the installer from [one-eyed-queen/HubCapTools](https://github.com/one-eyed-queen/HubCapTools), checks it against the sha256 paws has pinned for that build, and runs it. **close steam completely first** — the client keeps what it already loaded, so a dll dropped beside a running `steam.exe` does nothing.
-- **OpenValve** — a manager. there is nothing to download and nothing to unpack, so paws never tries: it just reads and writes the config OpenValve already keeps.
+- **Crack Steam** - the fork this was extended for: `SLSPayload.dll` next to `steam.exe` (its internal name is SLSsteam), `SLSLoader.exe` as the IFEO launcher (`steam.exe` -> the loader -> `steam_real.exe`), and its config in `%AppData%\SLSsteam` (a build that keeps its own copy under `%AppData%\SLSCrackSteam` is read there first). `paws sls install` asks the launcher itself (`--install`, `--uninstall`, `--ifeo`) instead of moving steam's files behind its back.
+- **HubCapTools** - a steam DLL proxy (`dwrite.dll` next to `steam.exe`). `paws sls install` fetches the installer from [one-eyed-queen/HubCapTools](https://github.com/one-eyed-queen/HubCapTools), checks it against the sha256 paws has pinned for that build, and runs it. **close steam completely first** - the client keeps what it already loaded, so a dll dropped beside a running `steam.exe` does nothing.
+- **OpenValve** - a manager. there is nothing to download and nothing to unpack, so paws never tries: it just reads and writes the config OpenValve already keeps. it may not be released yet, in which case paws simply says nothing is there.
 
 <details>
 <summary>windows notes (click to open)</summary>
 
 same paws, same menus, same commands. the only thing that changes is where stuff lives:
 
-- **OpenValve's** config: `%AppData%\SLSsteam\config.yaml` (the normal SLSsteam config plus a few extra settings), cache in `%AppData%\SLSsteam\cache`
+- **Crack Steam / OpenValve's** config: `%AppData%\SLSsteam\config.yaml` (Crack Steam checks `%AppData%\SLSCrackSteam` first), cache in `%AppData%\SLSsteam\cache`
 - **HubCapTools'** config: `<steamdir>\config\hubcaptools`, cache one level down
 - paws' own settings, backups and undo journal: `%AppData%\paws`
 - steam: found through the registry, so a steam on another drive is fine
+
+**`paws` in every shell.** `paws alias --install` puts paws' folder on your PATH, which is what cmd, windows terminal, powershell 5.1 / 7 and git bash all resolve the command from. when there is a `paws.exe` (a pip install) it adds that Scripts folder; from a checkout it writes a small `paws.cmd` + `paws` sh shim into `%LocalAppData%\paws\bin` instead. run as **administrator** it also adds it to the machine PATH, so admin shells (which can run as another account) find it too. open a new terminal afterwards - a running shell can't be given a new environment. inside a terminal paws always starts the TUI **in that same window** (no new one); the start menu shortcut, which has no terminal attached, is the only thing that opens its own window.
 
 dropping files works in cmd, windows powershell, powershell 7 and windows terminal: a dropped file arrives as its quoted path, and several at once are fine. `paws add` and `paws drop` take them straight from the command line, or read them from stdin when they're piped in. ansi colours are turned on for the old console too (windows 10), and the console is switched to utf-8 while paws runs, so accents and the art come out right instead of `?`.
 
@@ -265,9 +268,9 @@ the probe is one DA1 query (`ESC[c`) with a 200 ms deadline; a terminal that doe
 
 what the app draws, what the terminal draws. the glass on linux is paws' own: a wallpaper behind the ui and a frosted pane behind menus and popups. a terminal that can place pictures behind text (kitty graphics) gets the real thing; everywhere else, windows included, paws paints both in unicode half-blocks - a good approximation of the blur, not a real one, and a sixel terminal still gets sharp pictures where paws draws one (the header banner, the add-game and farm previews through textual-image). terminal translucency is a separate thing and only windows terminal has it: settings > appearance > acrylic / opacity (or `"opacity": 85, "useAcrylic": true` in the profile). paws can't turn that on for u, and it blurs the desktop behind the window, not the ui inside it.
 
-icons: a nerd font is used only when one is installed (`fc-list` says on linux; windows has no such check, so it starts at plain symbols). `PAWS_ICONS=nerd|plain|ascii|none` or Settings > Menu icons picks by hand; ascii is for a console that can't show unicode at all.
+icons: a nerd font is used only when one is installed (`fc-list` on linux, the font registry / fonts folder on windows). `paws desktop` installs the symbols-only nerd font it needs - the same upstream file on both systems, downloaded into paws' cache first - and a machine that's offline or can't write it just uses plain symbols (it says so, nothing fails). `PAWS_ICONS=nerd|plain|ascii|none` or Settings > Menu icons picks by hand; ascii is for a console that can't show unicode at all.
 
-paws tells the two apart by where their config lives, so it never has to guess which one u have.
+paws tells the ports apart by what each one leaves behind, so it never has to guess which one u have.
 
 install (no admin, needs python 3.10+ from python.org or `winget install Python.Python.3.12`, and git for `paws update`):
 
@@ -275,13 +278,13 @@ install (no admin, needs python 3.10+ from python.org or `winget install Python.
     cd paws
     powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 
-it makes a private python env in `%LOCALAPPDATA%\paws`, puts `paws` on ur PATH and adds it to the start menu. `-DryRun` shows what it would do first, `-Riced` / `-Minimal` pick the look. best in windows terminal, the old console works too.
+it makes a private python env in `%LOCALAPPDATA%\paws`, puts `paws` on ur PATH, adds it to the start menu (and to ur desktop if u ask) and installs the symbols font. `-DryRun` shows what it would do first, `-Riced` / `-Minimal` pick the look. best in windows terminal, the old console works too.
 
-what works: config editing, adding / removing games, keys, manifests, tokens, dlc, dropping `.lua` / `.key` / `.manifest` files and bundles, the ticket cache, finding steam, installing / updating / removing HubCapTools, `paws info`, `paws doctor`.
+what works: config editing, adding / removing games, keys, manifests, tokens, dlc, dropping `.lua` / `.key` / `.manifest` files and bundles, the ticket cache, finding steam, installing / updating / removing the windows ports (Crack Steam through its own launcher, HubCapTools through its verified installer, OpenValve as a manager), `paws info`, `paws doctor`, the shell alias / PATH setup, the desktop + start menu shortcuts, and the symbols font.
 
-🚧 **the one hole: making tickets.** paws can read both ports' config and cache, but nothing documents how either one hands out type 2 tickets, so `paws activate` says so instead of pretending. everything else about activation works on linux (see below).
+🚧 **the one hole: making tickets.** paws can read every port's config and cache, but nothing documents how any of them hands out type 2 tickets, so `paws activate` says so instead of pretending. everything else about activation works on linux (see below).
 
-paws also **refuses to delete OpenValve's config** on uninstall: it sits in the standard `%AppData%\SLSsteam` spot and paws didn't create it. it removes HubCapTools' dll and its own folder, and tells you which one it left.
+paws also **refuses to delete a port's config** on uninstall: OpenValve's and Crack Steam's sit in `%AppData%` and paws didn't create them. it removes HubCapTools' dll and its own folder, asks Crack Steam's launcher to uninstall itself, and tells you which config it left (a `--purge` sets it aside instead).
 
 #### how to download games
 
@@ -334,6 +337,7 @@ the install screen is three buttons in one row — **Install**, **Update**, **Un
 
 - **SLSsteam** → then asks which of the four assets it publishes: **Any** (portable `.7z`) or **Arch** (native pacman package), each in **release** or **debug**. the Arch package is greyed out unless you're on arch and family, and a flavour the release doesn't have is greyed out too
 - **HeadCrab** → its own installer, run in your terminal so you can watch it
+- **Crack Steam** → its own launcher runs in your terminal (`--install`, then `--ifeo` if steam isn't pointed at it yet), windows
 - **HubCapTools** → fetches, verifies and runs it (windows)
 - **OpenValve** → greyed out on linux. on windows picking it just tells you it's a manager with nothing to download, instead of pretending
 
@@ -360,10 +364,11 @@ paws works with one family of builds. they are all the same thing underneath **S
 |---|---|
 | **SLSsteam** | linux |
 | **HeadCrab** | linux |
+| **Crack Steam** | windows |
 | **OpenValve** | windows |
 | **HubCapTools** | windows |
 
-they're not competing tools for the best  and not forks of each other — HeadCrab, OpenValve and HubCapTools are each someone's own build *on top of* SLSsteam (and ace knows the devs and the projects too and is fine with all so :p if u have any problem). that's why paws doesn't care which one you use: they all read the same config format, so **adding games, dropping bundles and editing config work identically on every one of them.** what differs is only how each one gets installed, and paws only automates that where there is something real to automate,
+they're not competing tools for the best  and not forks of each other — HeadCrab, Crack Steam, OpenValve and HubCapTools are each someone's own build *on top of* SLSsteam (and ace knows the devs and the projects too and is fine with all so :p if u have any problem). that's why paws doesn't care which one you use: they all read the same config format, so **adding games, dropping bundles and editing config work identically on every one of them.** what differs is only how each one gets installed, and paws only automates that where there is something real to automate,
 
 one command answers all of it, and it never guesses — if it can't tell, it says it can't tell:
 
@@ -371,7 +376,7 @@ one command answers all of it, and it never guesses — if it can't tell, it say
     paws info --json    the same, machine readable
     paws info --no-net  skip the github lookup so nothing waits on the network
 
-it covers the os (name, family, arch, read-only-ness, package managers), steam (where it is, client version, channel, whether it's running and whether SLS is injected), and which build is present. `paws info` names HeadCrab and SLSsteam separately when both are on the machine, rather than hiding one behind the other.
+it covers the os (name, family, arch, read-only-ness, package managers), steam (where it is, client version, channel, whether it's running and whether SLS is injected), and which build is present. `paws info` names HeadCrab and SLSsteam separately when both are on the machine, rather than hiding one behind the other, and on windows it names the **active port** (Crack Steam, HubCapTools or OpenValve) plus any others it also found.
 
 this is the same detector `paws doctor` and the home screen use, so all three always agree.
 
@@ -456,8 +461,10 @@ all of those take `--dry-run` to show what would change without changing it.
     paws settings           show or set: nsfw, random, sound, icons, type (riced / minimal), notifications,
                             terminal, features, launch, update, auto-add, colorblind
     paws art                ascii art gallery (paws art random, paws art --banner NAME sets the home banner)
-    paws alias              print a shell function (--install puts paws on your PATH)
-    paws desktop            add the icon + app menu entry (--shortcut for the desktop too, --remove undoes it)
+    paws alias              print a shell function (--install puts paws on your PATH; windows: cmd and
+                            powershell, plus the machine PATH when run as admin)
+    paws desktop            add the icon + app menu entry (--shortcut for the desktop too, --no-font
+                            skips the symbols font, --remove undoes it)
     paws launch             which terminal --window would open
     paws notify             send a test desktop notification
 

@@ -39,7 +39,46 @@ def _say(args, payload, text):
     print(json.dumps(payload) if args.json else text)
 
 
+def _latest_windows(args):
+    """windows ports don't share linux SLSsteam's github releases: Crack Steam and OpenValve
+    update through their own launchers, and only HubCapTools has a build in a repo paws knows"""
+    from ...windows import port
+
+    seen = port.status(check_latest=True)
+    installed = sls_module.installed_version(port.find())
+    latest = port.latest_version() if seen["port"] == "hubcaptools" else None
+    why = (
+        f"{port.label(seen['port'])} is managed by its own launcher, so there is no release to compare"
+        if seen["port"] and seen["port"] != "hubcaptools"
+        else (
+            "HubCapTools' newest installer is in its repo"
+            if latest
+            else "no HubCapTools build readable right now (github unreachable?)"
+        )
+    )
+    _say(
+        args,
+        {
+            "port": seen["port"],
+            "ports": seen["ports"],
+            "installed": installed,
+            "latest": latest,
+            "state": "unknown",
+            "update_available": None,
+            "why": why,
+        },
+        f"port={port.label(seen['port']) if seen['port'] else 'none'} installed={installed or '?'}"
+        + (f" latest={latest}" if latest else "")
+        + f"  -> {why}",
+    )
+    return 0
+
+
 def _latest(args):
+    from ...windows import IS_WINDOWS
+
+    if IS_WINDOWS:
+        return _latest_windows(args)
     sls = sls_module.find_sls()
     latest = sls_module.fetch_latest_github_tag()
     installed = sls_module.installed_version(sls)
@@ -66,7 +105,10 @@ def _uninstall(args):
     kept = report.get("kept", [])
     failed = report.get("failed", [])
     if not removed and not failed:
-        _say(args, {"ok": False, "removed": False, "kept": kept}, "nothing was removed")
+        lines = ["nothing was removed"]
+        if kept:
+            lines += ["", "left alone:"] + [f"  {k}" for k in kept]
+        _say(args, {"ok": False, "removed": False, "kept": kept}, "\n".join(lines))
         return 1
     lines = (["removed SLSsteam:"] + [f"  {r}" for r in removed]) if removed else ["nothing was removed"]
     if report.get("config_backup"):

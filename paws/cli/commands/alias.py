@@ -12,18 +12,22 @@ def add_parser(subparsers, common):
         "shell",
         nargs="?",
         choices=list(SHELLS),
-        help="fish, zsh or bash; powershell on windows (default: bash to print, every shell you use to install)",
+        help="fish, zsh or bash; cmd or powershell on windows "
+        "(default: bash to print, every shell you use to install)",
     )
     p.add_argument(
         "--install",
         action="store_true",
-        help="add ~/.local/bin to that shell's PATH (fish: its own conf.d file; windows: paws' Scripts folder)",
+        help="add paws' folder to that shell's PATH (fish: its own conf.d file; windows: the Scripts "
+        "folder or a cmd/powershell shim, plus the machine PATH when run as admin)",
     )
 
 
 def run(args) -> int:
     if not args.install:
-        print(snippet(args.shell or ("powershell" if IS_WINDOWS else "bash")))
+        from ...shellalias import my_shell
+
+        print(snippet(args.shell or (my_shell() if IS_WINDOWS else "bash")))
         return 0
     shells = [args.shell] if args.shell else shells_in_use()
     if not shells:

@@ -41,26 +41,38 @@ def close_steam() -> bool:
 
 
 def install_port(progress=None, allow_unverified: bool = False) -> SlsInstall:
-    """windows path. only HubCapTools has something to install - OpenValve is a manager with no
-    download and no source, so paws never tries to fetch it, it just reads and writes the config
-    it already keeps in the normal place.
+    """windows path. each port is driven the way it installs itself:
 
-    for HubCapTools: fetch the installer, check it, hand it to windows.
-
-    the installer is the vendor's own and drops dwmapi.dll next to steam.exe, so this refuses to
-    guess: steam has to be shut, and the download has to match a hash paws has pinned for that
-    build unless the caller explicitly accepts an unverified one.
+      - Crack Steam ships its own launcher (SLSLoader.exe --install / --uninstall / --ifeo),
+        so paws asks that instead of moving steam.exe around behind its back.
+      - HubCapTools has a vendor installer: fetch it, check it, hand it to windows.
+      - OpenValve is a manager with no download and no source, so paws never tries to fetch it,
+        it just reads and writes the config it already keeps in the normal place.
     """
     from ..paths import HOME
     from ..windows import port
 
-    close_steam()  # the installer writes next to steam.exe, and steam ignores that while it runs
-    existing = port.find()
-    if existing is not None and existing.port == "openvalve":
+    which = port.detect()
+    if which == "openvalve":
+        existing = port.find()
         raise SlsError(
-            f"OpenValve is already managing {existing.config} - it's a manager, so there's nothing to install.\n"
+            f"OpenValve is already managing {existing.config if existing else port.openvalve_config()} - "
+            "it's a manager, so there's nothing to install.\n"
             "paws reads and writes that config directly: drop a .lua/.key/.manifest, or use Add game."
         )
+    close_steam()  # the installer writes next to steam.exe, and steam ignores that while it runs
+    if which == "cracksteam":
+        code = port.run_loader("--install")
+        if code != 0:
+            raise SlsError(f"Crack Steam's launcher --install exited with {code} - nothing was changed by paws")
+        if port.ifeo_debugger() is None:
+            port.run_loader("--ifeo")  # the launcher knows the command it wants there, paws just asks it
+        sls = port.find()
+        if sls is None:
+            raise SlsError("the launcher finished but paws can't see the result - is steam in the usual place?")
+        return sls
+
+    existing = port.find()
     if existing is not None and port.injected():
         raise SlsError(
             f"HubCapTools is already installed ({port.proxy_dll()}) - use Update if you want the newest build"
@@ -106,6 +118,10 @@ def update_port(progress=None, allow_unverified: bool = False) -> tuple[SlsInsta
     if existing is not None and existing.port == "openvalve":
         # manager only: no version to compare and nothing to fetch. don't pretend otherwise
         return existing, False
+    if existing is not None and existing.port == "cracksteam":
+        # no github build of the fork to compare against: its own launcher refreshes itself,
+        # and only it knows whether anything changed
+        return install_port(progress, allow_unverified), True
     latest = port.latest_version()
     current = port.installed_version()
     if current and latest and current == latest and existing is not None:
@@ -120,12 +136,13 @@ def install_release(
     merge_config: bool = True,
     progress=None,
     allow_unverified: bool = False,
-) -> tuple[SlsInstall, bool]:
-    """returns (the install, whether the launcher got wired), same shape on every platform"""
+) -> tuple[SlsInstall, list[Path]]:
+    """returns (the install, the files that make it run), same shape on every platform"""
     from ..windows import IS_WINDOWS
 
     if IS_WINDOWS:
-        return install_port(progress, allow_unverified), True
+        found = install_port(progress, allow_unverified)
+        return found, [found.sls_so] if found.sls_so else []
     destination_given = destination is not None
     destination = destination or HOME / ".local/share/SLSsteam"
     download_dir = HOME / ".cache/paws"

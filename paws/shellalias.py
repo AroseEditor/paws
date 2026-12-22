@@ -12,7 +12,9 @@ from .windows import IS_WINDOWS
 
 PAWS_PY = Path(__file__).resolve().parent.parent / "main.py"
 MARK = "# added by paws"
-SHELLS = ("powershell",) if IS_WINDOWS else ("fish", "zsh", "bash")
+# windows: cmd and powershell are what people type into. windows terminal hosts either, and the
+# git bash / msys shell runs the sh shim paws writes next to the cmd one
+SHELLS = ("cmd", "powershell") if IS_WINDOWS else ("fish", "zsh", "bash")
 
 
 def _runtime():
@@ -27,16 +29,15 @@ def _script(python: Path) -> Path:
     return python.parent / "paws"
 
 
-def _launch_command():
-    # the console script works from any folder; `-m paws` breaks in a folder that has a paws/ dir in it
+def _launch_parts() -> list[str]:
+    """the argv that starts this paws: the console script when there is one, else main.py, else -m"""
     python = Path(_runtime())
     script = _script(python)
     if script.exists():
-        return shlex.quote(str(script))
-    py = shlex.quote(str(python))
+        return [str(script)]
     if PAWS_PY.exists():
-        return f"{py} {shlex.quote(str(PAWS_PY))}"
-    return f"{py} -m paws"
+        return [str(python), str(PAWS_PY)]
+    return [str(python), "-m", "paws"]
 
 
 NAME_OK = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,31}")
@@ -46,22 +47,34 @@ def valid_name(name: str) -> bool:
     return bool(NAME_OK.fullmatch(name))
 
 
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _cmd_quote(value: str) -> str:
+    return '"' + str(value).replace('"', '""') + '"'
+
+
 def snippet(shell: str, name: str = "paws") -> str:
-    command = _launch_command()
+    parts = _launch_parts()
     if shell == "fish":
-        return f"function {name}\n    {command} $argv\nend\n"
+        return f"function {name}\n    {shlex.join(parts)} $argv\nend\n"
     if shell in ("zsh", "bash"):
-        return f'{name}() {{ {command} "$@"; }}\n'
+        return f'{name}() {{ {shlex.join(parts)} "$@"; }}\n'
     if shell == "powershell":
-        return f"function {name} {{ & {command} @args }}\n"
+        return f"function {name} {{ & {' '.join(_ps_quote(p) for p in parts)} @args }}\n"
+    if shell == "cmd":
+        return f"doskey {name}={' '.join(_cmd_quote(p) for p in parts)} $*\n"
     if shell == "use":
-        return command
-    return f"# not supported: {shell}; use: {command}"
+        return shlex.join(parts)
+    return f"# not supported: {shell}; use: {shlex.join(parts)}"
 
 
 def my_shell() -> str:
     if IS_WINDOWS:
-        return "powershell"
+        from .windows import terminal
+
+        return "cmd" if terminal.shell_name(os.environ) == "cmd" else "powershell"
     name = Path(os.environ.get("SHELL", "")).name
     return name if name in SHELLS else "bash"
 
@@ -71,6 +84,9 @@ def install_function(shell: str, name: str = "paws") -> PathResult:
         raise ValueError(f"don't know how to set up {shell}")
     if not valid_name(name):
         raise ValueError("the command name can use letters, digits, - and _ (and can't start with a digit)")
+    if shell == "cmd":
+        # cmd has no functions to persist. the shim on PATH is the only thing it honours
+        return _install_windows_path()
     text = snippet(shell, name)
     if shell == "powershell":
         return _install_powershell_function(name, text)
@@ -128,17 +144,67 @@ def _install_powershell_function(name, text):
     )
 
 
-def _scripts_dir() -> Path:
-    return _script(Path(_runtime())).parent
+def windows_bin_dir() -> Path:
+    """where paws puts the cmd / sh shims when there is no paws.exe to put on PATH"""
+    from .windows.folders import local_appdata
+
+    return local_appdata() / "paws" / "bin"
+
+
+def cmd_shim(parts: list[str] | None = None) -> str:
+    """a .cmd that starts paws with every argument passed through. cmd resolves it by PATHEXT,
+    and so do powershell and windows terminal, which is why one shim covers all of them"""
+    return "@echo off\r\n" + " ".join(_cmd_quote(p) for p in (parts or _launch_parts())) + " %*\r\n"
+
+
+def sh_shim(parts: list[str] | None = None) -> str:
+    """the same for git bash / msys, which runs the extensionless file"""
+    return "#!/bin/sh\nexec " + shlex.join(parts or _launch_parts()) + ' "$@"\n'
+
+
+def install_shims(name: str = "paws") -> list[Path]:
+    directory = windows_bin_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    written = []
+    for filename, text in ((f"{name}.cmd", cmd_shim()), (name, sh_shim())):
+        path = directory / filename
+        path.write_bytes(text.encode("utf-8"))
+        written.append(path)
+    return written
 
 
 def _install_windows_path():
+    """one PATH entry for every windows shell: cmd, powershell 5.1 / 7, windows terminal and
+    their admin variants all resolve `paws` from PATH. Elevated, the machine PATH gets it too,
+    so an admin shell started for another account still finds it"""
     from .windows import registry
 
-    folder = _scripts_dir()
+    script = _script(Path(_runtime()))
+    extra = []
+    if script.exists():
+        folder = script.parent
+    else:
+        written = install_shims()
+        folder = windows_bin_dir()
+        extra = [f"wrote {', '.join(p.name for p in written)} there"]
     changed = registry.add_to_user_path(str(folder))
-    note = "added it to your PATH" if changed else "it's already on your PATH"
-    return PathResult("powershell", folder, changed, note)
+    notes = ["added it to your PATH" if changed else "it's already on your PATH", *extra]
+    if extra:
+        changed = True  # the shims are new even when PATH already had the folder
+    try:
+        from .windows.console import is_elevated
+
+        if is_elevated():
+            try:
+                machine = registry.add_to_machine_path(str(folder))
+                notes.append(
+                    "added it to the machine PATH too" if machine else "it's on the machine PATH too"
+                )
+            except OSError as error:
+                notes.append(f"couldn't change the machine PATH ({error}) - your own PATH still covers this account")
+    except Exception:
+        pass
+    return PathResult("powershell", folder, changed, "; ".join(notes))
 
 
 def _rc_file(shell):
@@ -169,7 +235,7 @@ def _install_rc(shell):
 def install_path(shell: str) -> PathResult:
     if shell not in SHELLS:
         raise ValueError(f"don't know how to set up {shell}")
-    if shell == "powershell":
+    if IS_WINDOWS:
         return _install_windows_path()
     return _install_fish() if shell == "fish" else _install_rc(shell)
 

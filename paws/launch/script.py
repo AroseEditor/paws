@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import sys
+from pathlib import Path
 
 from .argv import TITLE
 
@@ -11,6 +12,9 @@ from .argv import TITLE
 def paws_argv() -> list[str]:
     exe = shutil.which("paws")
     if exe:
+        # a .cmd shim isn't an executable image: windows terminal / CreateProcess need cmd /c
+        if os.name == "nt" and Path(exe).suffix.lower() in (".cmd", ".bat"):
+            return ["cmd", "/c", os.path.realpath(exe), "menu"]
         return [os.path.realpath(exe), "menu"]
     if sys.executable:
         sibling = os.path.join(os.path.dirname(sys.executable), "paws.exe" if os.name == "nt" else "paws")

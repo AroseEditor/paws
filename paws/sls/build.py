@@ -70,14 +70,16 @@ def runnable(sls=None) -> bool:
     if sls is None:
         return False
     if sls.kind == "windows":
-        if sls.port == "openvalve":
-            return bool(sls.config and Path(sls.config).is_file())
         from ..windows import port
 
+        if sls.port == "openvalve":
+            return bool(sls.config and Path(sls.config).is_file())
         try:
-            return bool(port.injected())
+            if port.injected():
+                return True
         except OSError:
-            return bool(sls.port)
+            pass
+        return bool(sls.port and (sls.config or sls.sls_so))
     return bool(sls.sls_so and Path(sls.sls_so).is_file())
 
 
@@ -90,8 +92,9 @@ def identity(sls=None) -> str:
     if sls is None:
         return "no SLSsteam"
     if sls.kind == "windows":
-        port = (sls.port or "windows port").replace("_", " ")
-        return f"SLSsteam config via {port} (windows)"
+        from ..windows.port import label
+
+        return f"SLSsteam config via {label(sls.port)} (windows)"
     name = "SLSsteam"
     if sls.managed_by:
         name += f" · {sls.managed_by}"
@@ -111,6 +114,10 @@ def family_names(sls=None) -> list[str]:
                 names.append(name)
     except Exception:
         pass
-    if sls is not None and sls.port and sls.port.replace("_", " ").lower() not in " ".join(names).lower():
-        names.append(sls.port.replace("_", " ").title())
+    if sls is not None and sls.port:
+        from ..windows.port import label
+
+        named = label(sls.port)
+        if named.lower() not in " ".join(names).lower():
+            names.append(named)
     return names

@@ -22,13 +22,16 @@ def _package_version(so):
 def installed_version(sls: SlsInstall | None) -> str | None:
     if sls is not None and sls.kind == "windows":
         # report what can actually be seen: the HubCapTools build paws installed, if it recorded
-        # one. don't claim a version we can't determine
+        # one. Crack Steam and OpenValve keep no marker paws may claim, so they get named, not numbered
         from ..windows import port
 
-        seen = port.installed_version()
+        name = port.label(sls.port)
+        seen = port.installed_version() if sls.port == "hubcaptools" else None
         if seen:
-            return f"HubCapTools {seen}"
-        return f"windows port (config only, {sls.config})" if sls.config else "windows port"
+            return f"{name} {seen}"
+        if sls.config:
+            return f"{name} (config only, {sls.config})"
+        return f"{name} (no config yet)"
     if sls is None or sls.lib_dir is None:
         return None
     if sls.managed_by:

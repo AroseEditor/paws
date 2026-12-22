@@ -49,42 +49,62 @@ def sls_checks(sls) -> list:
         from ..windows.port import BLOCKED_WITHOUT_PORT, WORKS_WITHOUT_PORT
 
         seen = port.status()
+        ports = seen["ports"]
         out = []
-        if seen["port"] == "openvalve":
+        if "cracksteam" in ports:
+            detail = f"config {seen['crack_steam_config']}"
+            if seen["payload"] and Path(seen["payload"]).exists():
+                detail += f", payload {Path(seen['payload']).name}"
+            if seen["loader"] and Path(seen["loader"]).exists():
+                detail += f", launcher {Path(seen['loader']).name}"
+            if seen["ifeo"]:
+                detail += f", IFEO debugger {seen['ifeo'][1]}"
             out.append(
                 CheckResult(
                     True,
-                    "OpenValve detected",
+                    "Crack Steam detected" + (" (active)" if seen["port"] == "cracksteam" else ""),
+                    detail,
+                    "ok",
+                )
+            )
+        if "hubcaptools" in ports:
+            dll = seen["dll"]
+            if dll and Path(dll).exists():
+                out.append(
+                    CheckResult(
+                        True,
+                        "HubCapTools detected" + (" (active)" if seen["port"] == "hubcaptools" else ""),
+                        f"proxy dll at {dll} (installed={seen['version'] or 'unknown'})",
+                        "ok",
+                    )
+                )
+            else:
+                out.append(
+                    CheckResult(
+                        False,
+                        "HubCapTools config but no proxy dll",
+                        f"config at {seen['config_dir']} but {port.DLL_NAME} isn't next to steam.exe, so it won't load",
+                        "warn",
+                    )
+                )
+        if "openvalve" in ports:
+            out.append(
+                CheckResult(
+                    True,
+                    "OpenValve detected" + (" (active)" if seen["port"] == "openvalve" else ""),
                     f"managing {seen['openvalve_config']} - it's a manager, so there is nothing to install "
                     "or update; paws reads and writes that config directly",
                     "ok",
                 )
             )
-        elif seen["port"] == "hubcaptools":
-            out.append(
-                CheckResult(
-                    True,
-                    "HubCapTools detected",
-                    f"proxy dll at {seen['dll']} (installed={seen['version'] or 'unknown'})",
-                    "ok",
-                )
-            )
-        elif seen["has_config"]:
+        if not ports:
             out.append(
                 CheckResult(
                     False,
-                    "HubCapTools config but no proxy dll",
-                    f"config at {seen['config_dir']} but {port.DLL_NAME} isn't next to steam.exe, so it won't load",
-                    "warn",
-                )
-            )
-        else:
-            out.append(
-                CheckResult(
-                    False,
-                    "HubCapTools not installed",
-                    "use Install / Update SLSsteam - it fetches the installer from "
-                    f"{port.HUB_CAP_REPO} and verifies it. steam has to be closed first",
+                    "No SLSsteam port installed",
+                    "use Install / Update SLSsteam - on windows it fetches HubCapTools from "
+                    f"{port.HUB_CAP_REPO} and verifies it, or install Crack Steam / OpenValve with their own "
+                    "installers. steam has to be closed first",
                     "warn",
                 )
             )

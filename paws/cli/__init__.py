@@ -31,7 +31,10 @@ def main(argv: list[str] | None = None) -> int:
         if "--hold" in argv:  # the windows start menu shortcut: keep the window open if paws fails
             os.environ["PAWS_HOLD"] = "1"
         have_tty = sys.stdin.isatty() and sys.stdout.isatty()
-        if "-w" in argv or "--window" in argv or (not have_tty and "menu" not in argv):
+        # in a terminal the TUI always starts right there, in this window. only a run with no
+        # terminal at all (a start menu shortcut, a double-click) gets a window of its own -
+        # `paws menu` included, which used to error out instead of opening one
+        if "-w" in argv or "--window" in argv or not have_tty:
             from .window import open_window
 
             return open_window()
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_update:
         os.environ["PAWS_NO_UPDATE"] = "1"
     have_tty = sys.stdin.isatty() and sys.stdout.isatty()
-    if args.window or (args.command is None and not have_tty):
+    if args.window or (args.command in (None, "menu") and not have_tty):
         return open_window()
     if args.command in NEEDS_GAMES and not getattr(args, "help", False):
         from .. import settings
